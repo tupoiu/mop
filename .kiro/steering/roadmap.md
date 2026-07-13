@@ -59,3 +59,12 @@ We could in theory parallelise this across subagents.
 - **Add deptry and fix up dependency spaghetti** Should probably look like a `uv add --dev deptry`, running it, and fixing the errors, ensuring
 
 - **Add importlinter with acyclic-siblings and fix up dependency spaghetti** https://seddonym.me/2025/11/12/six-lines-of-code/
+
+- **[nice to have] Expanded linting/checking** Beyond the linter audit and import-linter items above, build out a fuller deterministic check suite that AI agents run locally before claiming a task done (prompting is probabilistic; a failing check is not). Background reading: [Using Linters to Direct Agents (Factory.ai)](https://factory.ai/news/using-linters-to-direct-agents). Candidates:
+  - **deptry** — unused/missing/transitive dependencies in `pyproject.toml` (likely what the "deptree" item above intended)
+  - **vulture** — dead code detection (answers the "are there linters for this?" question in the refactoring item)
+  - **mypy --strict** (or pyright) — pairs with the golden-value-tests → typed structures refactor
+  - **pytest-archon** or **PyTestArch** — ArchUnit-style architecture rules written as pytest tests; agents respond well to failing pytest output
+  - Ruff `TID251`/`TID253` — ban specific imports with zero new tools
+  - Frontend (post-TS migration): **dependency-cruiser** (boundary rules, cycles), **knip** (dead exports)
+  - Bundle everything into one `make check` / `check.sh` command, wire it into pre-commit, and reference it from CLAUDE.md / kiro-verify-completion so agents get the feedback in-loop rather than in CI they never read.
