@@ -52,6 +52,8 @@ Ideas and enhancements to consider for future development. These are not committ
   - Objects which are doing too much (can they be decomposed?)
 We could in theory parallelise this across subagents.
 
+- **Basic logging audit** We should read through the whole project and add basic logging/telemetry where it would be useful. e.g. When we don't have an env var set, we should log that we're using the default.
+
 - **Linter audit** Linters let us catch easy mistakes/waste earlier (before commit). We should audit the linter to make sure it's using sensible rules, and add them if it's easy.
 
 - **Use TS instead of JS** Basically a free win on correctness.
