@@ -55,3 +55,7 @@ We could in theory parallelise this across subagents.
 - **Linter audit** Linters let us catch easy mistakes/waste earlier (before commit). We should audit the linter to make sure it's using sensible rules, and add them if it's easy.
 
 - **Use TS instead of JS** Basically a free win on correctness.
+
+- **Add deptry and fix up dependency spaghetti** Should probably look like a `uv add --dev deptry`, running it, and fixing the errors, ensuring
+
+- **Add importlinter with acyclic-siblings and fix up dependency spaghetti** https://seddonym.me/2025/11/12/six-lines-of-code/
