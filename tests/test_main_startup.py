@@ -5,7 +5,8 @@ Uses httpx.AsyncClient with a manual ASGI lifespan call to properly exercise sta
 """
 
 import asyncio
-from typing import AsyncIterator
+import contextlib
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -20,10 +21,10 @@ def _required_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture()
-async def lifespan_app(_required_env: None) -> AsyncIterator[httpx.AsyncClient]:  # noqa: RUF029
+async def lifespan_app(_required_env: None) -> AsyncIterator[httpx.AsyncClient]:
     """Start the FastAPI app via its ASGI lifespan, then yield an httpx client."""
     # Import after env vars are patched
-    from app.main import app  # noqa: PLC0415
+    from app.main import app
 
     # Manually drive the ASGI lifespan protocol so app.state is populated
     receive_queue: asyncio.Queue[dict] = asyncio.Queue()  # type: ignore[type-arg]
@@ -58,10 +59,8 @@ async def lifespan_app(_required_env: None) -> AsyncIterator[httpx.AsyncClient]:
     assert msg["type"] == "lifespan.shutdown.complete", f"Unexpected: {msg}"
 
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +89,8 @@ async def test_root_serves_index_html(lifespan_app: httpx.AsyncClient) -> None:
 # Test 3: app.state.settings is a Settings instance after startup
 # ---------------------------------------------------------------------------
 async def test_app_state_settings(lifespan_app: httpx.AsyncClient) -> None:
-    from app.config import Settings  # noqa: PLC0415
-    from app.main import app  # noqa: PLC0415
+    from app.config import Settings
+    from app.main import app
 
     assert isinstance(app.state.settings, Settings)
     assert app.state.settings.app_auth_token == "test-token-secret"
@@ -101,7 +100,7 @@ async def test_app_state_settings(lifespan_app: httpx.AsyncClient) -> None:
 # Test 4: app.state.session_locks is an empty dict after startup
 # ---------------------------------------------------------------------------
 async def test_app_state_session_locks(lifespan_app: httpx.AsyncClient) -> None:
-    from app.main import app  # noqa: PLC0415
+    from app.main import app
 
     assert isinstance(app.state.session_locks, dict)
 
@@ -110,6 +109,6 @@ async def test_app_state_session_locks(lifespan_app: httpx.AsyncClient) -> None:
 # Test 5: session_locks is empty at startup (lazily populated per session)
 # ---------------------------------------------------------------------------
 async def test_session_locks_is_empty_at_startup(lifespan_app: httpx.AsyncClient) -> None:
-    from app.main import app  # noqa: PLC0415
+    from app.main import app
 
     assert app.state.session_locks == {}

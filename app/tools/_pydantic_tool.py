@@ -1,4 +1,5 @@
-from typing import Any, Awaitable, Callable, Literal, TypeVar
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal, TypeVar
 
 from claude_agent_sdk import SdkMcpTool
 from claude_agent_sdk import tool as sdk_tool

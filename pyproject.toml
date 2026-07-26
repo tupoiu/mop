@@ -42,6 +42,32 @@ timeout_method = "thread"
 line-length = 100
 target-version = "py311"
 
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "UP",     # pyupgrade
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "SIM",    # flake8-simplify
+    "RET",    # flake8-return
+    "PIE",    # flake8-pie
+    "TID",    # flake8-tidy-imports
+    "ASYNC",  # flake8-async
+    "RUF",    # ruff-specific rules
+    "PLC0415",# import should be at top of file
+]
+
+[tool.ruff.lint.per-file-ignores]
+# SSE fixture chunks are wire-format byte strings; wrapping them hurts readability.
+"tests_e2e/conftest.py" = ["E501"]
+# Tests deliberately import inside functions (import-after-monkeypatch, isolating
+# module-load side effects); the top-level-import guardrail only matters for app code.
+"tests/**" = ["PLC0415"]
+"tests_e2e/**" = ["PLC0415"]
+
 [tool.mypy]
 python_version = "3.11"
 strict = true

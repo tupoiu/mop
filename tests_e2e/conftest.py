@@ -14,13 +14,13 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from typing_extensions import TypedDict
 
 import pytest
 import uvicorn
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import StreamingResponse
+from typing_extensions import TypedDict
 
 
 class _SessionRow(TypedDict):

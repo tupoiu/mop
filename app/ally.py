@@ -12,7 +12,7 @@ This module must not import ``app.agent`` or ``app.main``.
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime, time
 from zoneinfo import ZoneInfo
 
 from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, TextBlock, query
@@ -111,7 +111,7 @@ def current_uk_time(now: datetime | None = None) -> str:
     BST/GMT correctly.
     """
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
     return now.astimezone(_UK_ZONE).strftime("%H:%M")
 
 
@@ -163,7 +163,7 @@ def is_in_window(window: LateWindow, now: datetime | None = None) -> bool:
     membership is ``t >= start or t < end``; otherwise ``start <= t < end``.
     """
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
     current = now.astimezone(_UK_ZONE).time()
     if window.start > window.end:
         return current >= window.start or current < window.end

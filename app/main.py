@@ -11,10 +11,9 @@ Responsibilities:
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncIterator
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -25,8 +24,14 @@ from typing_extensions import TypedDict
 from app import agent
 from app.auth import require_token
 from app.config import Settings, load_settings
-from app.db import append_message, create_session, get_session, list_messages, list_sessions
-from app.db import init_db
+from app.db import (
+    append_message,
+    create_session,
+    get_session,
+    init_db,
+    list_messages,
+    list_sessions,
+)
 from app.events import serialize
 
 logger = logging.getLogger(__name__)
@@ -76,11 +81,9 @@ _api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
 
 
 @_api.post("/sessions")
-async def _create_session(
-    request: Request, body: _CreateSessionBody = _CreateSessionBody()
-) -> _SessionOut:
+async def _create_session(request: Request, body: _CreateSessionBody | None = None) -> _SessionOut:
     db = request.app.state.settings.conversations_db_path
-    row = await create_session(db, title=body.title)
+    row = await create_session(db, title=body.title if body else None)
     return _SessionOut(
         id=row.id, title=row.title, created_at=row.created_at, updated_at=row.updated_at
     )

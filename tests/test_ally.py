@@ -1,7 +1,8 @@
 import json
-from datetime import datetime, time, timezone
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, time
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any
 
 import pytest
 from claude_agent_sdk import AssistantMessage, TextBlock
@@ -53,7 +54,7 @@ def test_constants():
         "Scientific",
         "Other",
     )
-    assert WARNING_CLASSES == frozenset({"Programming-adjacent", "Scientific"})
+    assert frozenset({"Programming-adjacent", "Scientific"}) == WARNING_CLASSES
     assert DEFAULT_LATE_WINDOW == "21:30-05:00"
     assert TOPIC_PLACEHOLDER == "—"
 
@@ -106,13 +107,13 @@ def test_compute_metrics_empty_conversation():
 
 def test_current_uk_time_bst():
     # July: BST (UTC+1). 12:00 UTC -> 13:00 London.
-    now = datetime(2026, 7, 15, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
     assert current_uk_time(now) == "13:00"
 
 
 def test_current_uk_time_gmt():
     # January: GMT (UTC+0). 12:00 UTC -> 12:00 London.
-    now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
     assert current_uk_time(now) == "12:00"
 
 
@@ -150,7 +151,7 @@ def test_parse_late_window_out_of_range_falls_back():
 
 def _at(hhmm: tuple[int, int]) -> datetime:
     # An aware UTC datetime in January (GMT) so London local == UTC time.
-    return datetime(2026, 1, 15, hhmm[0], hhmm[1], tzinfo=timezone.utc)
+    return datetime(2026, 1, 15, hhmm[0], hhmm[1], tzinfo=UTC)
 
 
 def test_is_in_window_midnight_crossing_inside():
@@ -346,7 +347,7 @@ def test_metrics_event_builds_counts_and_time():
         _msg("user", "text", "hello there friend", 1),
         _msg("assistant", "text", "hi how are you", 2),
     ]
-    now = datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
     event = metrics_event(messages, now)
     assert isinstance(event, AllyMetricsEvent)
     assert event.user_words == 3

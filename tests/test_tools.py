@@ -1,11 +1,10 @@
 import logging
+import pkgutil
 from types import ModuleType
 from typing import Any
 
-import pkgutil
 import pytest
 from claude_agent_sdk import SdkMcpTool, tool
-
 
 # ----- 4.1: example tools -----
 

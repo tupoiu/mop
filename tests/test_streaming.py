@@ -13,9 +13,11 @@ Requirements: 1.3, 2.4, 2.6, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any
 
 import httpx
 import pytest
@@ -75,7 +77,7 @@ async def client(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("CONVERSATIONS_DB_PATH", str(db_file))
 
-    from app.main import app  # noqa: PLC0415
+    from app.main import app
 
     receive_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
     send_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -103,10 +105,8 @@ async def client(
     shutdown = await send_q.get()
     assert shutdown["type"] == "lifespan.shutdown.complete", shutdown
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass
 
 
 @pytest.fixture()

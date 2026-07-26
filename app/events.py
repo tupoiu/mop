@@ -1,6 +1,6 @@
 import json
 from dataclasses import asdict, dataclass
-from typing import Any, Literal, Union
+from typing import Any, Literal
 
 
 @dataclass(frozen=True)
@@ -63,15 +63,15 @@ class AllySummaryEvent:
     kind: Literal["ally_summary"] = "ally_summary"
 
 
-SSEEvent = Union[
-    TextEvent,
-    ToolCallEvent,
-    ToolResultEvent,
-    DoneEvent,
-    ErrorEvent,
-    AllyMetricsEvent,
-    AllySummaryEvent,
-]
+SSEEvent = (
+    TextEvent
+    | ToolCallEvent
+    | ToolResultEvent
+    | DoneEvent
+    | ErrorEvent
+    | AllyMetricsEvent
+    | AllySummaryEvent
+)
 
 
 def serialize(event: SSEEvent) -> bytes:
@@ -82,4 +82,4 @@ def serialize(event: SSEEvent) -> bytes:
         if isinstance(event, (TextEvent, ToolCallEvent, ToolResultEvent))
         else ""
     )
-    return f"event: {event.kind}\n{id_line}data: {data}\n\n".encode("utf-8")
+    return f"event: {event.kind}\n{id_line}data: {data}\n\n".encode()
