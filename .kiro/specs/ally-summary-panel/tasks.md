@@ -69,7 +69,7 @@
   - _Depends: 1.2, 4.1_
   - _Boundary: app.js_
 
-- [ ] 5. Validation: end-to-end panel coverage and full suite
+- [x] 5. Validation: end-to-end panel coverage and full suite
 
 - [x] 5.1 Extend the E2E stub and add panel end-to-end tests
   - Extend the end-to-end stub's SSE fixture to include a metrics event and a summary event so the real frontend renders the panel during a stubbed turn.
@@ -82,4 +82,4 @@
 ## Implementation Notes
 - Baseline `uv run poe lint` (full repo) is non-green at HEAD: 3 pre-existing errors (`tests/test_main_startup.py` F841 x2, `tests/test_streaming.py` F401), unrelated to this feature. Reviewers should scope lint to changed files (`uv run ruff check <files>`); do not treat these as task regressions.
 - New `Settings` fields must carry dataclass defaults — existing code constructs `Settings(...)` directly (e.g. `tests/test_agent.py::_settings`) and would break otherwise.
-- E2E live run is blocked in this environment: headless Chromium fails to launch (`libnspr4.so` missing; OS-dep install needs sudo). Affects ALL e2e tests, pre-existing. The panel e2e tests (`tests_e2e/test_ally_panel.py`) are written and COLLECT cleanly; they require a manual run (`uv run poe test-e2e`) in an environment with Playwright browser system deps installed (`playwright install-deps chromium`).
+- E2E live run: previously blocked (headless Chromium `libnspr4.so` missing). Now resolved — `uv run poe test-e2e` runs headlessly and all 8 tests pass (4 in `tests_e2e/test_ally_panel.py`, 3 shell, 1 SSE consumer), ~6s, verified 2026-07-26.

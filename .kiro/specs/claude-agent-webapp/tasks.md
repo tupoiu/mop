@@ -176,8 +176,8 @@
   - _Requirements: 1.3, 1.6, 2.1, 2.2, 2.3, 2.4, 2.6, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 4.4_
   - _Depends: 7.3, 9.1, 9.2_
 
-- [ ] 10. Validation: end-to-end smoke
-- [ ] 10.1 Run and document the manual end-to-end smoke
+- [x] 10. Validation: end-to-end smoke
+- [x] 10.1 Run and document the manual end-to-end smoke
   - With real `ANTHROPIC_API_KEY` and the `claude` CLI installed, start the app via `poe demo`, open the SPA, create a session, send a prompt that forces the model to call the `echo` tool, and confirm the streamed sequence is `text` → `tool_call` → `tool_result` → `text` → `done`
   - Capture the steps in the README so the operator can reproduce the smoke after any change
   - Observable: a documented checklist in the README is executed once on a clean machine and passes; the resulting `conversations.db` contains the expected message rows for the smoke session
