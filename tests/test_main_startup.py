@@ -26,9 +26,6 @@ async def lifespan_app(_required_env: None) -> AsyncIterator[httpx.AsyncClient]:
     from app.main import app  # noqa: PLC0415
 
     # Manually drive the ASGI lifespan protocol so app.state is populated
-    startup_complete: asyncio.Event = asyncio.Event()
-    shutdown_complete: asyncio.Event = asyncio.Event()
-
     receive_queue: asyncio.Queue[dict] = asyncio.Queue()  # type: ignore[type-arg]
     send_queue: asyncio.Queue[dict] = asyncio.Queue()  # type: ignore[type-arg]
 
