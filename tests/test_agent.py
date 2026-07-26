@@ -118,11 +118,12 @@ def _patch_query(
 
 
 def test_build_options_includes_mcp_server_and_allowed_tools() -> None:
-    from app.tools import ALLOWED_TOOLS, MCP_SERVER
+    from app.tools import discover_tools
 
+    registry = discover_tools()
     options = _build_options(_settings(), sdk_session_id=None)
-    assert options.mcp_servers == {"local": MCP_SERVER}
-    assert options.allowed_tools == [*ALLOWED_TOOLS, "WebSearch"]
+    assert options.mcp_servers == {"local": registry.mcp_server}
+    assert options.allowed_tools == [*registry.allowed_tools, "WebSearch"]
 
 
 def test_build_options_omits_resume_when_session_id_is_none() -> None:

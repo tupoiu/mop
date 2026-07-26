@@ -2,6 +2,8 @@ import importlib
 import logging
 import pkgutil
 import sys
+from dataclasses import dataclass
+from functools import cache
 from types import ModuleType
 from typing import Any
 
@@ -47,10 +49,22 @@ def walk_package(package: ModuleType) -> list[SdkMcpTool[Any]]:
     return discovered
 
 
-_DISCOVERED: list[SdkMcpTool[Any]] = walk_package(sys.modules[__name__])
-MCP_SERVER: McpSdkServerConfig = create_sdk_mcp_server(
-    name="local",
-    version="0.1.0",
-    tools=_DISCOVERED,
-)
-ALLOWED_TOOLS: list[str] = [f"mcp__local__{tool.name}" for tool in _DISCOVERED]
+@dataclass(frozen=True)
+class ToolRegistry:
+    """The discovered local tools: the MCP server and its qualified tool names."""
+
+    mcp_server: McpSdkServerConfig
+    allowed_tools: tuple[str, ...]
+
+
+@cache
+def discover_tools() -> ToolRegistry:
+    """Return the tool registry, discovering tools on the first call.
+
+    Cached, so discovery runs once per process. A tool module that fails to
+    import is logged and skipped, not raised, so discovery never crashes startup.
+    """
+    discovered: list[SdkMcpTool[Any]] = walk_package(sys.modules[__name__])
+    mcp_server = create_sdk_mcp_server(name="local", version="0.1.0", tools=discovered)
+    allowed_tools = tuple(f"mcp__local__{tool.name}" for tool in discovered)
+    return ToolRegistry(mcp_server=mcp_server, allowed_tools=allowed_tools)

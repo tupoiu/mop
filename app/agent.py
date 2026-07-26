@@ -50,10 +50,11 @@ class _ToolResultPayload(TypedDict):
 
 
 def _build_options(settings: Settings, sdk_session_id: str | None) -> ClaudeAgentOptions:
+    registry = tools.discover_tools()
     return ClaudeAgentOptions(
-        mcp_servers={"local": tools.MCP_SERVER},
+        mcp_servers={"local": registry.mcp_server},
         # Web search is enabled by default via the SDK's built-in WebSearch tool.
-        allowed_tools=[*tools.ALLOWED_TOOLS, "WebSearch"],
+        allowed_tools=[*registry.allowed_tools, "WebSearch"],
         resume=sdk_session_id,
         model=settings.anthropic_model,
         include_partial_messages=True,

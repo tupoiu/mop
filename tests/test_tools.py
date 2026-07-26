@@ -54,10 +54,11 @@ async def test_echo_handler_rejects_missing_required_field() -> None:
 
 
 def test_app_tools_registers_both_examples() -> None:
-    from app.tools import ALLOWED_TOOLS, MCP_SERVER
+    from app.tools import discover_tools
 
-    assert MCP_SERVER is not None
-    assert sorted(ALLOWED_TOOLS) == ["mcp__local__echo", "mcp__local__read_url"]
+    registry = discover_tools()
+    assert registry.mcp_server is not None
+    assert sorted(registry.allowed_tools) == ["mcp__local__echo", "mcp__local__read_url"]
 
 
 # ----- 4.2: extract_tools (TOOLS-attribute contract) -----

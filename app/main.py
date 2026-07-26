@@ -1,8 +1,8 @@
 """FastAPI application entry point.
 
 Responsibilities:
-- Lifespan: load settings, init DB, import app.tools (triggers auto-discovery),
-  stash settings + session_locks on app.state.
+- Lifespan: load settings, init DB, run tool discovery, stash settings +
+  session_locks on app.state.
 - Static mount: serve frontend/ so GET / delivers index.html.
 - Route registration: all /api/* routes are defined here and protected by
   the require_token dependency.
@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing_extensions import TypedDict
 
-from app import agent
+from app import agent, tools
 from app.auth import require_token
 from app.config import Settings, load_settings
 from app.db import (
@@ -186,8 +186,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     Startup order:
     1. Load and validate settings from env vars.
     2. Initialise the SQLite database (idempotent DDL).
-    3. Import app.tools, which runs auto-discovery at module load time and logs
-       the discovered tools (echo, read_url, …).
+    3. Run tool discovery (walks app.tools, building the local MCP server) and
+       log the discovered tools (echo, read_url, …).
     4. Stash settings and an empty session_locks dict on app.state so route
        handlers can access them without importing global state.
     """
@@ -201,12 +201,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     await init_db(settings.conversations_db_path)
     logger.info("Database initialised at %s", settings.conversations_db_path)
 
-    import app.tools as _tools  # noqa: PLC0415
-
+    registry = tools.discover_tools()
     logger.info(
         "Tool discovery complete: %d tool(s) registered — %s",
-        len(_tools.ALLOWED_TOOLS),
-        _tools.ALLOWED_TOOLS,
+        len(registry.allowed_tools),
+        list(registry.allowed_tools),
     )
 
     app.state.settings = settings
