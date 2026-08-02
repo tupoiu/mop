@@ -97,6 +97,82 @@ def test_commit_work_wipes_workbench_directories(tmp_path):
     assert list(city.workbench.iterdir()) == []
 
 
+def test_recall_restores_a_work_to_the_zeitgeist(tmp_path):
+    city = make_city(tmp_path, max_num_works=2)
+    for i in range(3):
+        city.commit_work(f"Sentence {i}.")
+    city.evict_overflow()
+    city.recall("w0001")
+    assert [p.stem for p in city.zeitgeist_works()] == ["w0001", "w0002", "w0003"]
+    assert not (city.archive / "w0001.md").exists()
+    log_entry = city.log / "w0001.md"
+    assert (city.zeitgeist / "w0001.md").stat().st_ino == log_entry.stat().st_ino
+    assert '"recall"' in city.ledger_file.read_text()
+
+
+def test_recall_of_unarchived_work_raises(tmp_path):
+    city = make_city(tmp_path)
+    city.commit_work("Still remembered.")
+    with pytest.raises(RuntimeError, match="not in the archive"):
+        city.recall("w0001")
+
+
+def test_recalled_work_is_not_immediately_evicted_again(tmp_path):
+    # Eviction is by time-in-the-zeitgeist, not by id — otherwise a recalled
+    # work, having the lowest id, would be thrown straight back out.
+    city = make_city(tmp_path, max_num_works=2)
+    for i in range(3):
+        city.commit_work(f"Sentence {i}.")
+    city.evict_overflow()
+    city.recall("w0001")
+    assert city.evict_overflow() == ["w0002"]
+    assert [p.stem for p in city.zeitgeist_works()] == ["w0001", "w0003"]
+
+
+def test_archivist_step_recalls_the_work_it_names(tmp_path):
+    city = make_city(tmp_path, max_num_works=2,
+                     archivist_cmd=["sh", "-c", "echo w0001"])
+    for i in range(3):
+        city.commit_work(f"Sentence {i}.")
+    city.evict_overflow()
+    assert city.archivist_step() == "w0001"
+    assert "w0001" in [p.stem for p in city.zeitgeist_works()]
+    assert len(city.zeitgeist_works()) == 2  # recall cost the City a memory
+
+
+def test_archivist_naming_nothing_valid_is_survivable(tmp_path):
+    city = make_city(tmp_path, max_num_works=2,
+                     archivist_cmd=["sh", "-c", "echo 'I would rather not'"])
+    for i in range(3):
+        city.commit_work(f"Sentence {i}.")
+    city.evict_overflow()
+    assert city.archivist_step() is None
+    assert [p.stem for p in city.zeitgeist_works()] == ["w0002", "w0003"]
+
+
+def test_archivist_with_empty_archive_does_nothing(tmp_path):
+    city = make_city(tmp_path, archivist_cmd=["sh", "-c", "exit 1"])
+    city.commit_work("Nothing archived yet.")
+    assert city.archivist_step() is None
+
+
+def test_run_triggers_the_archivist_on_cadence(tmp_path):
+    city = make_city(tmp_path, total_works=6, max_num_works=2, recall_every=3,
+                     archivist_cmd=["sh", "-c", "echo w0001"])
+    city.run(progress=False)
+    # Fires after works 3 and 6; the stub always names w0001, which is evicted
+    # again in between and so can genuinely come back twice.
+    recalls = [e for e in city.ledger() if e["event"] == "recall"]
+    assert [e["work_id"] for e in recalls] == ["w0001", "w0001"]
+
+
+def test_archivist_is_off_for_cities_without_the_setting(tmp_path):
+    # make_city writes no recall_every, like every city built before the Archivist.
+    city = make_city(tmp_path, total_works=5, max_num_works=2)
+    city.run(progress=False)
+    assert not [e for e in city.ledger() if e["event"] == "recall"]
+
+
 def test_author_failure_raises(tmp_path):
     city = make_city(tmp_path, author_cmd=["sh", "-c", "exit 3"])
     with pytest.raises(RuntimeError, match="author command failed"):

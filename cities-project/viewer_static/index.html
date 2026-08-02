@@ -186,7 +186,7 @@ function render() {
     <details>
       <summary>Ledger — ${d.events.length} events</summary>
       <div class="scroll"><table class="events">${d.events.map((e) => `
-        <tr><td>${e.event}</td><td>${e.work_id}</td><td>${when(e.created || e.evicted)}</td></tr>`).join('')}
+        <tr><td>${e.event}</td><td>${e.work_id}</td><td>${when(e.created || e.evicted || e.recalled)}</td></tr>`).join('')}
       </table></div>
     </details>`;
 
