@@ -20,3 +20,5 @@ __pycache__/
 
 *.jj_checkpoints.jsonl
 scratch/
+
+cities-project/cities/*
