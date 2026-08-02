@@ -13,6 +13,16 @@ An instance of this system is called a "City". A City is a folder. Inside it:
 
 How this is laid out on disk is a protocol choice — see `versions/protocols/`
 (e.g. the basic log).
+## Viewing a City
+
+`viewer.py` serves a read-only web view of every city under `cities/` — the full log in
+order, each work marked as still remembered or archived, with its lifespan in the
+zeitgeist and the raw ledger. Run it from the repo root:
+
+```bash
+uv run poe cities-viewer   # http://127.0.0.1:8010
+```
+
 ## The Agents
 
 ### The Archivist
