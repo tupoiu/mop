@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cities — viewer</title>
+<style>
+  :root {
+    --bg: #f7f5f1;
+    --panel: #fffdfa;
+    --ink: #1d1b18;
+    --muted: #6d675e;
+    --line: #e2ddd4;
+    --live: #2f6f4f;
+    --live-bg: #e4f0e8;
+    --gone: #8a6a3a;
+    --gone-bg: #f3ead9;
+    --accent: #3b4a6b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14130f;
+      --panel: #1c1b17;
+      --ink: #ece7dd;
+      --muted: #9a938a;
+      --line: #302e28;
+      --live: #7fc79c;
+      --live-bg: #1c3327;
+      --gone: #d0a765;
+      --gone-bg: #33291a;
+      --accent: #9db2e0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 ui-serif, Georgia, "Times New Roman", serif;
+  }
+  header {
+    padding: 28px 24px 18px; border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 16px; align-items: baseline;
+  }
+  h1 { margin: 0; font-size: 22px; letter-spacing: .02em; }
+  .sub { color: var(--muted); font-size: 14px; }
+  select, input, button {
+    font: inherit; font-size: 14px; padding: 6px 10px; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 20px 80px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+  .stat {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 14px; min-width: 120px;
+  }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; text-transform: uppercase;
+               letter-spacing: .08em; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .charter {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 12px 16px; margin-bottom: 20px;
+    font-size: 14px; color: var(--muted);
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px; }
+  .controls .spacer { flex: 1; }
+  button.filter[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .strip { display: flex; gap: 2px; margin-bottom: 22px; overflow-x: auto; padding-bottom: 4px; }
+  .strip i {
+    display: block; width: 10px; flex: 0 0 10px; height: 26px; border-radius: 2px;
+    background: var(--gone-bg); border: 1px solid var(--line); cursor: pointer;
+  }
+  .strip i.live { background: var(--live-bg); border-color: var(--live); }
+  .work {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 18px; margin-bottom: 12px; scroll-margin-top: 20px;
+  }
+  .work.flash { outline: 2px solid var(--accent); }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px;
+    color: var(--muted); margin-bottom: 8px;
+  }
+  .id { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px;
+           text-transform: uppercase; letter-spacing: .06em; }
+  .badge.live { background: var(--live-bg); color: var(--live); }
+  .badge.gone { background: var(--gone-bg); color: var(--gone); }
+  .text { margin: 0; }
+  .empty { color: var(--muted); text-align: center; padding: 40px; }
+  table.events { border-collapse: collapse; width: 100%; font-size: 13px;
+                 font-family: ui-sans-serif, system-ui, sans-serif; }
+  table.events td { border-bottom: 1px solid var(--line); padding: 4px 8px; }
+  details { margin-top: 28px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cities</h1>
+  <span class="sub">a continual maker under a limited working memory</span>
+  <span style="flex:1"></span>
+  <select id="city-select" aria-label="City"></select>
+</header>
+
+<main>
+  <div id="body"></div>
+</main>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const state = { city: null, filter: 'all', query: '' };
+
+function when(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+// How many works were committed while this one still sat in the zeitgeist.
+function lifespans(data) {
+  const out = {};
+  const committed = [];
+  for (const ev of data.events) {
+    if (ev.event === 'commit') {
+      committed.push(ev.work_id);
+      out[ev.work_id] = { born: committed.length, died: null };
+    } else if (ev.event === 'evict' && out[ev.work_id]) {
+      out[ev.work_id].died = committed.length;
+    }
+  }
+  const total = committed.length;
+  for (const id of Object.keys(out)) {
+    const l = out[id];
+    l.span = (l.died === null ? total : l.died) - l.born + 1;
+  }
+  return out;
+}
+
+function render() {
+  const d = state.city;
+  if (!d) { $('#body').innerHTML = '<p class="empty">No cities found under <code>cities/</code>.</p>'; return; }
+  const life = lifespans(d);
+  const shown = d.works.filter((w) => {
+    if (state.filter === 'zeitgeist' && w.state !== 'zeitgeist') return false;
+    if (state.filter === 'archive' && w.state === 'zeitgeist') return false;
+    return !state.query || w.text.toLowerCase().includes(state.query);
+  });
+  const avg = d.works.length
+    ? Math.round(d.works.reduce((a, w) => a + (w.words || 0), 0) / d.works.length) : 0;
+
+  $('#body').innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${d.counts.log}</b><span>works in log</span></div>
+      <div class="stat"><b>${d.counts.zeitgeist}</b><span>in zeitgeist</span></div>
+      <div class="stat"><b>${d.counts.archive}</b><span>archived</span></div>
+      <div class="stat"><b>${d.config.max_num_works ?? '—'}</b><span>memory size</span></div>
+      <div class="stat"><b>${avg}</b><span>avg words</span></div>
+    </div>
+    <div class="charter">${esc(d.config.charter || '')}</div>
+    <div class="strip" id="strip">${d.works.map((w) => `
+      <i class="${w.state === 'zeitgeist' ? 'live' : ''}" data-id="${w.id}"
+         title="${w.id} — ${w.state === 'zeitgeist' ? 'remembered' : 'archived'}, lived ${life[w.id]?.span ?? '?'} works"></i>`).join('')}
+    </div>
+    <div class="controls">
+      <button class="filter" data-f="all" aria-pressed="${state.filter === 'all'}">All</button>
+      <button class="filter" data-f="zeitgeist" aria-pressed="${state.filter === 'zeitgeist'}">Zeitgeist</button>
+      <button class="filter" data-f="archive" aria-pressed="${state.filter === 'archive'}">Archive</button>
+      <span class="spacer"></span>
+      <input id="q" type="search" placeholder="search works…" value="${esc(state.query)}">
+    </div>
+    ${shown.length ? shown.map((w) => `
+      <article class="work" id="${w.id}">
+        <div class="meta">
+          <span class="id">${w.id}</span>
+          <span class="badge ${w.state === 'zeitgeist' ? 'live' : 'gone'}">${w.state === 'zeitgeist' ? 'remembered' : 'archived'}</span>
+          <span>${w.words} words${w.truncated ? ' (truncated)' : ''}</span>
+          <span>written ${when(w.created)}</span>
+          ${w.evicted ? `<span>forgotten ${when(w.evicted)}</span>` : ''}
+          <span>lived ${life[w.id]?.span ?? '?'} works</span>
+        </div>
+        <p class="text">${esc(w.text)}</p>
+      </article>`).join('') : '<p class="empty">Nothing matches.</p>'}
+    <details>
+      <summary>Ledger — ${d.events.length} events</summary>
+      <div class="scroll"><table class="events">${d.events.map((e) => `
+        <tr><td>${e.event}</td><td>${e.work_id}</td><td>${when(e.created || e.evicted)}</td></tr>`).join('')}
+      </table></div>
+    </details>`;
+
+  for (const b of document.querySelectorAll('.filter')) {
+    b.onclick = () => { state.filter = b.dataset.f; render(); };
+  }
+  const q = $('#q');
+  q.oninput = () => {
+    state.query = q.value.toLowerCase();
+    render();
+    const nq = $('#q'); nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length);
+  };
+  $('#strip').onclick = (e) => {
+    const id = e.target.dataset?.id;
+    if (!id) return;
+    state.filter = 'all'; state.query = ''; render();
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el?.classList.add('flash');
+    setTimeout(() => el?.classList.remove('flash'), 1500);
+  };
+}
+
+async function loadCity(name) {
+  state.city = await (await fetch(`/api/cities/${name}`)).json();
+  render();
+}
+
+(async () => {
+  const { cities } = await (await fetch('/api/cities')).json();
+  const sel = $('#city-select');
+  sel.innerHTML = cities.map((c) => `<option>${esc(c)}</option>`).join('');
+  sel.onchange = () => loadCity(sel.value);
+  if (cities.length) await loadCity(cities[0]); else render();
+})();
+</script>
+</body>
+</html>
