@@ -89,6 +89,14 @@ def test_run_full_city_with_fake_author(tmp_path):
     assert sum(1 for line in ledger if '"evict"' in line) == 5
 
 
+def test_commit_work_wipes_workbench_directories(tmp_path):
+    city = make_city(tmp_path)
+    (city.workbench / "drafts").mkdir()
+    (city.workbench / "drafts" / "scratch.md").write_text("half a thought\n")
+    city.commit_work("A first sentence.")
+    assert list(city.workbench.iterdir()) == []
+
+
 def test_author_failure_raises(tmp_path):
     city = make_city(tmp_path, author_cmd=["sh", "-c", "exit 3"])
     with pytest.raises(RuntimeError, match="author command failed"):

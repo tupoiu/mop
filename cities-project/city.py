@@ -36,12 +36,17 @@ from typing import TypedDict
 DEFAULT_CHARTER = (
     "You are the Author of this City. Below is the zeitgeist — everything the "
     "City currently remembers, oldest first. Read what remains, and write the "
-    "next work: a single sentence of fewer than 100 words. Reply with the "
-    "sentence only — no preamble, no quotation marks."
+    "next work: a single sentence of fewer than 100 words. Your reply is the "
+    "work itself: the sentence only — no preamble, no quotation marks."
 )
 
 DEFAULT_AUTHOR_CMD = [
     "claude", "-p", "--model", "claude-opus-5", "--effort", "low",
+    # The Author is a text function: prompt in, sentence out. With no tools it
+    # cannot attempt a file write, so there is no permission denial for it to
+    # narrate into the work. Sessions aren't persisted — each work is stateless.
+    "--tools", "",
+    "--no-session-persistence",
 ]
 
 
@@ -151,8 +156,13 @@ class City:
         shutil.copyfile(draft, log_entry)
         (self.zeitgeist / f"{work_id}.md").hardlink_to(log_entry)
 
+        # Defensive: if an Author is ever given write access here, the workbench
+        # may hold anything — including directories, which unlink() cannot remove.
         for item in self.workbench.iterdir():
-            item.unlink()
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
 
         self.ledger_append(CommitEntry(
             event="commit",
