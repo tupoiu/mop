@@ -26,6 +26,12 @@ def main() -> int:
 
         page.goto(args.url)
         page.wait_for_selector("article.work")
+        cities = page.locator("#city-select option").all_inner_texts()
+        print(f"cities in picker: {cities}")
+
+        # kidlington sorts first, so pick newfoundland explicitly for the count checks.
+        page.select_option("#city-select", "newfoundland")
+        page.wait_for_timeout(300)
         total = page.locator("article.work").count()
         print(f"loaded: {total} works rendered")
         page.screenshot(path=SHOTS / "01_initial_load.png", full_page=False)
@@ -62,9 +68,23 @@ def main() -> int:
         print(f"ledger rows: {rows}")
         page.screenshot(path=SHOTS / "05_ledger.png", full_page=False)
 
+        # kidlington is long-form: its works carry their own line breaks, which
+        # only survive if .text is pre-wrap.
+        page.select_option("#city-select", "kidlington")
+        page.wait_for_selector("article.work")
+        page.wait_for_timeout(300)
+        first = page.locator("article.work p.text").first
+        wrap = first.evaluate("el => getComputedStyle(el).whiteSpace")
+        one_line = first.evaluate("el => el.getBoundingClientRect().height < 40")
+        print(f"kidlington: white-space={wrap}, collapsed-to-one-line={one_line}")
+        page.screenshot(path=SHOTS / "06_kidlington_prewrap.png", full_page=False)
+
         browser.close()
 
-    ok = total == 50 and live == 15 and arch == 35 and badges_gone == 0 and rows == 85
+    ok = (
+        total == 50 and live == 15 and arch == 35 and badges_gone == 0 and rows == 85
+        and wrap == "pre-wrap" and not one_line
+    )
     if errors:
         print("✗ console/page errors:", errors)
         return 1

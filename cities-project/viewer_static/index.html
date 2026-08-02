@@ -84,7 +84,9 @@
            text-transform: uppercase; letter-spacing: .06em; }
   .badge.live { background: var(--live-bg); color: var(--live); }
   .badge.gone { background: var(--gone-bg); color: var(--gone); }
-  .text { margin: 0; }
+  /* Long-form cities (poetry, visual text) carry their own line breaks and
+     stanza gaps; sentence cities are unaffected. */
+  .text { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
   .empty { color: var(--muted); text-align: center; padding: 40px; }
   table.events { border-collapse: collapse; width: 100%; font-size: 13px;
                  font-family: ui-sans-serif, system-ui, sans-serif; }
