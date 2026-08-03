@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse
 HERE = Path(__file__).resolve().parent
 CITIES_DIR = HERE / "cities"
 INDEX_HTML = HERE / "viewer_static" / "index.html"
+OVERVIEW_MD = HERE / "OVERVIEW.md"
 
 
 def list_cities() -> list[str]:
@@ -111,6 +112,15 @@ def api_city(name: str) -> dict[str, Any]:
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(INDEX_HTML)
+
+
+@app.get("/OVERVIEW.md")
+def overview() -> FileResponse:
+    """The page shows this in a collapsible box; served here so the local viewer
+    matches the published copy, which has OVERVIEW.md sitting next to index.html."""
+    if not OVERVIEW_MD.exists():
+        raise HTTPException(status_code=404, detail="no OVERVIEW.md")
+    return FileResponse(OVERVIEW_MD, media_type="text/markdown")
 
 
 def main() -> None:

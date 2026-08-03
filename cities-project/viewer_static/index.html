@@ -94,6 +94,27 @@
   details { margin-top: 28px; }
   summary { cursor: pointer; color: var(--muted); font-size: 14px; }
   .scroll { overflow-x: auto; }
+  /* The overview sits outside #body, which render() rebuilds on every keystroke. */
+  #overview[hidden] { display: none; }
+  #overview {
+    margin: 0 0 20px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 16px; font-size: 14px;
+  }
+  #overview > summary {
+    font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px;
+    text-transform: uppercase; letter-spacing: .08em;
+  }
+  #overview[open] > summary { margin-bottom: 4px; }
+  #overview h1 { font-size: 17px; margin: 12px 0 6px; }
+  #overview h2 { font-size: 15px; margin: 16px 0 6px; }
+  #overview h3 { font-size: 14px; margin: 12px 0 4px; }
+  #overview p, #overview li { margin: 6px 0; color: var(--muted); }
+  #overview ul { margin: 6px 0; padding-left: 20px; }
+  #overview code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    background: var(--gone-bg); padding: 1px 4px; border-radius: 4px;
+  }
+  #overview strong { color: var(--ink); }
 </style>
 </head>
 <body>
@@ -105,6 +126,10 @@
 </header>
 
 <main>
+  <details id="overview" open hidden>
+    <summary>Overview</summary>
+    <div id="overview-body"></div>
+  </details>
   <div id="body"></div>
 </main>
 
@@ -210,12 +235,54 @@ function render() {
   };
 }
 
+// Just enough markdown for OVERVIEW.md: headings, bullets, bold, inline code.
+// Everything goes through esc() first, so the source can never inject markup.
+// TODO: swap this for a real markdown renderer. It silently drops everything it
+// doesn't know — links, nested lists, block quotes, tables, fenced code — so
+// OVERVIEW.md is currently constrained to what this handles. The viewer ships as a
+// single dependency-free file, so that means vendoring one in rather than a CDN tag.
+function md(src) {
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  const out = [];
+  let para = [];
+  let list = null;
+  const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; } };
+  const flushList = () => {
+    if (list) { out.push(`<ul>${list.map((i) => `<li>${inline(i)}</li>`).join('')}</ul>`); list = null; }
+  };
+  for (const raw of src.split('\n')) {
+    const line = raw.trim();
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (!line) { flushPara(); flushList(); continue; }
+    if (h) { flushPara(); flushList(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); continue; }
+    if (line.startsWith('- ')) { flushPara(); (list ??= []).push(line.slice(2)); continue; }
+    if (list) { list[list.length - 1] += ' ' + line; continue; }  // wrapped bullet
+    para.push(line);
+  }
+  flushPara();
+  flushList();
+  return out.join('\n');
+}
+
+// Optional: the box only appears where OVERVIEW.md is actually served.
+async function loadOverview() {
+  try {
+    const res = await fetch('OVERVIEW.md');
+    if (!res.ok) return;
+    $('#overview-body').innerHTML = md(await res.text());
+    $('#overview').hidden = false;
+  } catch { /* no overview alongside the page — leave it hidden */ }
+}
+
 async function loadCity(name) {
   state.city = await (await fetch(`/api/cities/${name}`)).json();
   render();
 }
 
 (async () => {
+  loadOverview();
   const { cities } = await (await fetch('/api/cities')).json();
   const sel = $('#city-select');
   sel.innerHTML = cities.map((c) => `<option>${esc(c)}</option>`).join('');
