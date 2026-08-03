@@ -2,6 +2,8 @@
 
 This document explains what I'd like to add to the project.
 
+See also [rough edges](scripts/ROUGH_EDGES.md) — a claude generated list of rough edges for the viewer.
+
 ### New work types
  - Visualisations of code (maybe the output can be a png of a fixed dimension)
  - Website (or idea for website?). 
