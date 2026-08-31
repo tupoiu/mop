@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from city import City, CityConfig
+import city as city_module
+from city import City, CityConfig, summarise
 
 
 def make_city(tmp_path: Path, **overrides) -> City:
@@ -249,6 +250,16 @@ def test_unrunnable_validator_rejects_rather_than_permits(tmp_path):
     assert "could not be run" in city.ledger()[-1]["reason"]
 
 
+def test_validator_that_never_finishes_rejects(tmp_path, monkeypatch):
+    # A validator may have to execute the work it judges, so it can hang on one.
+    # The timeout is the only thing standing between that and a stalled City.
+    monkeypatch.setattr(city_module, "VALIDATOR_TIMEOUT", 1)
+    city = make_city(tmp_path, validator_cmd=["sh", "-c", "sleep 30"])
+    city.commit_work("Unjudgeable in time.")
+    assert city.zeitgeist_works() == []
+    assert "timed out after 1s" in city.ledger()[-1]["reason"]
+
+
 def test_sentence_validator_enforces_the_word_budget(tmp_path):
     # Absolute paths and the running interpreter, because a validator is invoked from
     # a neutral temporary directory and so cannot depend on the caller's cwd.
@@ -262,3 +273,124 @@ def test_sentence_validator_enforces_the_word_budget(tmp_path):
     assert [p.stem for p in city.zeitgeist_works()] == ["w0001"]
     assert [p.stem for p in city.log_works()] == ["w0001", "w0002"]
     assert "over the 5-word budget" in city.ledger()[-1]["reason"]
+
+
+# -- work suffix and the code-viz variant -----------------------------------
+#
+# A work is a file, and its extension says what kind. Sentences are Markdown; an
+# art machine is a Python script. Everything that globs the log, the zeitgeist or
+# the archive has to agree, so the suffix is config rather than a hard-coded ".md".
+
+ART_MACHINE = """\
+# {title}
+import numpy as np
+from pathlib import Path
+
+y, x = np.mgrid[0:256, 0:256] / 255.0
+art = np.sin({freq} * x) * np.cos(7 * y)
+Path("out").mkdir(exist_ok=True)
+np.savez("out/art.npz", art=art)
+"""
+
+
+def code_viz_validator() -> list[str]:
+    validator = Path(__file__).resolve().parent / "validators" / "code_viz.py"
+    return [sys.executable, str(validator), "--render"]
+
+
+def test_a_city_defaults_to_markdown_works(tmp_path):
+    # Every city written before code-viz existed omits work_suffix entirely.
+    city = make_city(tmp_path)
+    city.commit_work("Prose as ever.")
+    assert [p.name for p in city.log_works()] == ["w0001.md"]
+
+
+def test_work_suffix_shapes_the_whole_write_path(tmp_path):
+    city = make_city(tmp_path, work_suffix=".py", max_num_works=1)
+    city.commit_work("art = 1\n")
+    city.commit_work("art = 2\n")
+    city.evict_overflow()
+    assert [p.name for p in city.log_works()] == ["w0001.py", "w0002.py"]
+    assert [p.name for p in city.zeitgeist_works()] == ["w0002.py"]
+    assert (city.archive / "w0001.py").is_symlink()
+    assert (city.archive / "w0001.py").resolve() == (city.log / "w0001.py").resolve()
+    assert list(city.workbench.iterdir()) == []
+    city.recall("w0001")
+    assert [p.name for p in city.zeitgeist_works()] == ["w0001.py", "w0002.py"]
+
+
+def test_files_beside_the_works_are_not_mistaken_for_works(tmp_path):
+    # Repaired copies live in the log beside the originals. If the glob counted
+    # them, next_work_id() would try to read an id out of "0001_repaired".
+    city = make_city(tmp_path, work_suffix=".py")
+    city.commit_work("art = 1\n")
+    (city.log / "w0001_repaired.py").write_text("art = 2\n")
+    (city.log / "notes.py").write_text("# not a work\n")
+    assert [p.name for p in city.log_works()] == ["w0001.py"]
+    assert city.next_work_id() == "w0002"
+
+
+def test_summarise_code_prefers_the_first_comment_to_the_imports(tmp_path):
+    # The comment is what distinguishes one art machine from another, and it comes
+    # after the imports every real one opens with — so the whole script is scanned.
+    assert summarise("import numpy as np\n# a lattice\n", "code") == "a lattice"
+    assert summarise("import os\nimport numpy as np\nx = 1\n", "code") == "import os"
+    # Banner rules are decoration, and a line that is only rule says nothing.
+    assert summarise("import os\n# ----------- flow field\n", "code") == "flow field"
+    assert summarise("import os\n# =======\n# the medium\n", "code") == "the medium"
+    assert summarise("# a lattice of tides\nimport numpy as np\n", "code") == \
+        "a lattice of tides"
+    assert summarise('"""Standing waves."""\nimport numpy\n', "code") == "Standing waves."
+    assert summarise("one two three four five", "opening-words") == "one two three four five"
+
+
+def test_archive_index_uses_the_configured_summary_style(tmp_path):
+    city = make_city(tmp_path, work_suffix=".py", archive_summary="code",
+                     max_num_works=1)
+    city.commit_work("# a lattice of tides\nimport numpy as np\n")
+    city.commit_work("art = 2\n")
+    city.evict_overflow()
+    assert city.archive_index() == ["w0001  a lattice of tides…"]
+
+
+def test_run_full_code_viz_city_with_fake_author(tmp_path):
+    """End to end, with the real validator but no model call.
+
+    The author is a stub that emits a different art machine each time, so each
+    work genuinely runs, produces an array and is rendered.
+    """
+    script = tmp_path / "author.py"
+    script.write_text(
+        "import random, sys\n"
+        f"sys.stdout.write({ART_MACHINE!r}.format("
+        "title='machine ' + str(random.random()), freq=random.randint(3, 20)))\n"
+    )
+    city = make_city(
+        tmp_path,
+        total_works=3,
+        max_num_works=2,
+        work_suffix=".py",
+        archive_summary="code",
+        author_cmd=[sys.executable, str(script)],
+        validator_cmd=code_viz_validator(),
+    )
+    city.run(progress=False)
+
+    assert [p.name for p in city.log_works()] == ["w0001.py", "w0002.py", "w0003.py"]
+    assert not [e for e in city.ledger() if e["event"] == "reject"]
+    assert [p.name for p in city.zeitgeist_works()] == ["w0002.py", "w0003.py"]
+    # --render puts each work's image beside it in the log, which is permanent.
+    for work_id in ("w0001", "w0002", "w0003"):
+        png = city.log / f"{work_id}.png"
+        assert png.is_file() and png.read_bytes()[:4] == b"\x89PNG"
+    # The prompt is the scripts themselves — text, as for any other work.
+    assert "np.savez" in city.build_prompt()
+
+
+def test_code_viz_city_rejects_a_work_that_draws_nothing(tmp_path):
+    city = make_city(tmp_path, work_suffix=".py",
+                     validator_cmd=code_viz_validator())
+    city.commit_work("print('I would prefer not to')\n")
+    assert city.zeitgeist_works() == []
+    assert "wrote no out/art.npz" in city.ledger()[-1]["reason"]
+    assert (city.log / "w0001.py").is_file()  # kept forever, read by no one

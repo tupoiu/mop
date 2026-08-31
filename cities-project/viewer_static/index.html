@@ -15,6 +15,8 @@
     --live-bg: #e4f0e8;
     --gone: #8a6a3a;
     --gone-bg: #f3ead9;
+    --fix: #7a3b6b;
+    --fix-bg: #f1e0ec;
     --accent: #3b4a6b;
   }
   @media (prefers-color-scheme: dark) {
@@ -28,6 +30,8 @@
       --live-bg: #1c3327;
       --gone: #d0a765;
       --gone-bg: #33291a;
+      --fix: #d79ec7;
+      --fix-bg: #331a2b;
       --accent: #9db2e0;
     }
   }
@@ -84,9 +88,46 @@
            text-transform: uppercase; letter-spacing: .06em; }
   .badge.live { background: var(--live-bg); color: var(--live); }
   .badge.gone { background: var(--gone-bg); color: var(--gone); }
+  .badge.repaired { background: var(--fix-bg); color: var(--fix); }
   /* Long-form cities (poetry, visual text) carry their own line breaks and
      stanza gaps; sentence cities are unaffected. */
   .text { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
+  .render {
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+  }
+  .render img {
+    display: block; max-width: 100%; height: auto; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--bg);
+  }
+  .scene {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: 10px; padding: 16px 18px; margin-bottom: 24px;
+  }
+  .scene-head {
+    font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px;
+    text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 12px;
+  }
+  .scene .render { margin: 0 0 12px; border-top: none; padding-top: 0; }
+  .scene-notes { font-size: 14px; }
+  .scene-notes h1 { font-size: 17px; margin: 12px 0 6px; }
+  .scene-notes h2 { font-size: 15px; margin: 14px 0 6px; }
+  .scene-notes h3 { font-size: 14px; margin: 12px 0 4px; }
+  .scene-notes p, .scene-notes li { margin: 6px 0; color: var(--muted); }
+  .scene-notes ul { margin: 6px 0; padding-left: 20px; }
+  .scene-notes code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    background: var(--gone-bg); padding: 1px 4px; border-radius: 4px;
+  }
+  .scene-notes strong { color: var(--ink); }
+  .scene-src { margin-top: 12px; }
+  .scene-src summary {
+    font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px; color: var(--muted);
+  }
+  .scene-src pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    overflow-x: auto; margin: 8px 0 0; padding: 10px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
   .empty { color: var(--muted); text-align: center; padding: 40px; }
   table.events { border-collapse: collapse; width: 100%; font-size: 13px;
                  font-family: ui-sans-serif, system-ui, sans-serif; }
@@ -136,7 +177,7 @@
 <script>
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const state = { city: null, filter: 'all', query: '' };
+const state = { city: null, filter: 'all', query: '', hideText: false };
 
 function when(iso) {
   if (!iso) return '—';
@@ -164,6 +205,22 @@ function lifespans(data) {
   return out;
 }
 
+// The `and, scene` finale, if the city has one: its composite render(s) at the
+// top, an optional NOTES.md rendered as markdown, and the source tucked away.
+function sceneHtml(d) {
+  const s = d.and_scene;
+  if (!s || (!s.images?.length && !s.notes && !s.sources?.length)) return '';
+  const imgs = (s.images || []).map((src) =>
+    `<div class="render"><img loading="lazy" alt="and, scene" src="${esc(src)}"></div>`).join('');
+  const notes = s.notes ? `<div class="scene-notes">${md(s.notes)}</div>` : '';
+  const srcs = (s.sources || []).map((f) =>
+    `<details class="scene-src"><summary>${esc(f.name)}</summary><pre>${esc(f.text)}</pre></details>`).join('');
+  return `<section class="scene">
+    <div class="scene-head">and, scene</div>
+    ${imgs}${notes}${srcs}
+  </section>`;
+}
+
 function render() {
   const d = state.city;
   if (!d) { $('#body').innerHTML = '<p class="empty">No cities found under <code>cities/</code>.</p>'; return; }
@@ -177,6 +234,7 @@ function render() {
     ? Math.round(d.works.reduce((a, w) => a + (w.words || 0), 0) / d.works.length) : 0;
 
   $('#body').innerHTML = `
+    ${sceneHtml(d)}
     <div class="stats">
       <div class="stat"><b>${d.counts.log}</b><span>works in log</span></div>
       <div class="stat"><b>${d.counts.zeitgeist}</b><span>in zeitgeist</span></div>
@@ -193,6 +251,7 @@ function render() {
       <button class="filter" data-f="all" aria-pressed="${state.filter === 'all'}">All</button>
       <button class="filter" data-f="zeitgeist" aria-pressed="${state.filter === 'zeitgeist'}">Zeitgeist</button>
       <button class="filter" data-f="archive" aria-pressed="${state.filter === 'archive'}">Archive</button>
+      <button class="filter" id="toggle-text" aria-pressed="${state.hideText}">Hide text</button>
       <span class="spacer"></span>
       <input id="q" type="search" placeholder="search works…" value="${esc(state.query)}">
     </div>
@@ -201,12 +260,14 @@ function render() {
         <div class="meta">
           <span class="id">${w.id}</span>
           <span class="badge ${w.state === 'zeitgeist' ? 'live' : 'gone'}">${w.state === 'zeitgeist' ? 'remembered' : 'archived'}</span>
+          ${w.repaired ? '<span class="badge repaired">repaired</span>' : ''}
           <span>${w.words} words${w.truncated ? ' (truncated)' : ''}</span>
           <span>written ${when(w.created)}</span>
           ${w.evicted ? `<span>forgotten ${when(w.evicted)}</span>` : ''}
           <span>lived ${life[w.id]?.span ?? '?'} works</span>
         </div>
-        <p class="text">${esc(w.text)}</p>
+        <p class="text"${state.hideText ? ' hidden' : ''}>${esc(w.text)}</p>
+        ${w.image ? `<div class="render"><img loading="lazy" alt="rendered output of ${w.id}" src="${esc(w.image)}"></div>` : ''}
       </article>`).join('') : '<p class="empty">Nothing matches.</p>'}
     <details>
       <summary>Ledger — ${d.events.length} events</summary>
@@ -215,9 +276,10 @@ function render() {
       </table></div>
     </details>`;
 
-  for (const b of document.querySelectorAll('.filter')) {
+  for (const b of document.querySelectorAll('.filter[data-f]')) {
     b.onclick = () => { state.filter = b.dataset.f; render(); };
   }
+  $('#toggle-text').onclick = () => { state.hideText = !state.hideText; render(); };
   const q = $('#q');
   q.oninput = () => {
     state.query = q.value.toLowerCase();
@@ -278,6 +340,9 @@ async function loadOverview() {
 
 async function loadCity(name) {
   state.city = await (await fetch(`/api/cities/${name}`)).json();
+  // Image-based cities (works render to pictures) start with text hidden so the
+  // renders are what you see first; text cities keep their text shown.
+  state.hideText = state.city.works.some((w) => w.image);
   render();
 }
 
