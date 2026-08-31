@@ -340,9 +340,10 @@ async function loadOverview() {
 
 async function loadCity(name) {
   state.city = await (await fetch(`/api/cities/${name}`)).json();
-  // Image-based cities (works render to pictures) start with text hidden so the
-  // renders are what you see first; text cities keep their text shown.
-  state.hideText = state.city.works.some((w) => w.image);
+  // A city declares in its city.json whether the viewer should open with the work
+  // text hidden — true for code-visualisation cities, where the renders are the
+  // point and the source is incidental. The button still overrides it.
+  state.hideText = !!(state.city.config || {}).viewer_default_hide_text;
   render();
 }
 
