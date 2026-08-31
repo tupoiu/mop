@@ -14,3 +14,13 @@ cities-project = "cities_project:main"
 [build-system]
 requires = ["uv_build>=0.12.7,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]
+
+# Present so that this subproject is pytest's rootdir rather than inheriting the
+# repo root's config, which sets a 5s timeout intended for the webapp's tests.
+[tool.pytest.ini_options]
+testpaths = ["test_city.py"]
