@@ -61,24 +61,41 @@ DEFAULT_ARCHIVIST_CHARTER = (
 
 DEFAULT_RECALL_EVERY = 10
 
+VALIDATORS_DIR = Path(__file__).resolve().parent / "validators"
+
+# How long a validator gets before it is treated as a failure. Generous, because a
+# validator may have to execute the work it is judging.
+VALIDATOR_TIMEOUT = 120
+
+
+def sentence_validator_cmd(max_words: int) -> list[str]:
+    """The default validator for a sentence city: enforce the word budget.
+
+    Absolute paths and the running interpreter, because a validator is invoked from a
+    neutral temporary directory and so cannot depend on the caller's cwd.
+    """
+    return [sys.executable, str(VALIDATORS_DIR / "max_words.py"),
+            "--max-words", str(max_words)]
+
 
 class CityConfig(TypedDict, total=False):
     charter: str
     author_cmd: list[str]
     max_num_works: int
     total_works: int
-    max_words: int
     # Optional — cities written before the Archivist existed omit these.
     archivist_charter: str
     archivist_cmd: list[str]
     recall_every: int  # 0 disables the Archivist
+    # Optional — omit (or leave empty) to accept every work unjudged. The work's
+    # path is appended to this command; exit 0 means valid.
+    validator_cmd: list[str]
 
 
 class CommitEntry(TypedDict):
     event: str  # "commit"
     work_id: str
     words: int
-    truncated: bool
     created: str
 
 
@@ -92,6 +109,13 @@ class RecallEntry(TypedDict):
     event: str  # "recall"
     work_id: str
     recalled: str
+
+
+class RejectEntry(TypedDict):
+    event: str  # "reject"
+    work_id: str
+    reason: str
+    rejected: str
 
 
 class City:
@@ -155,7 +179,9 @@ class City:
                 entered[entry["work_id"]] = entry.get("created") or entry["recalled"]
         return sorted(self.zeitgeist_works(), key=lambda p: (entered.get(p.stem, ""), p.stem))
 
-    def ledger_append(self, entry: CommitEntry | EvictEntry | RecallEntry) -> None:
+    def ledger_append(
+        self, entry: CommitEntry | EvictEntry | RecallEntry | RejectEntry
+    ) -> None:
         with self.ledger_file.open("a") as f:
             f.write(json.dumps(entry) + "\n")
 
@@ -188,17 +214,16 @@ class City:
 
     def commit_work(self, text: str) -> str:
         work_id = self.next_work_id()
-        words = text.split()
-        truncated = len(words) > self.config["max_words"]
-        if truncated:
-            text = " ".join(words[: self.config["max_words"]])
 
+        # The work is stored verbatim. Nothing here reshapes the Author's output:
+        # a work may be a sentence, but it may equally be a hundred lines of code,
+        # and truncating that to a word budget would destroy it. Length is asked
+        # for in the charter and checked afterwards, never enforced by mutation.
         draft = self.workbench / "work.md"
         draft.write_text(text + "\n")
 
         log_entry = self.log / f"{work_id}.md"
         shutil.copyfile(draft, log_entry)
-        (self.zeitgeist / f"{work_id}.md").hardlink_to(log_entry)
 
         # Defensive: if an Author is ever given write access here, the workbench
         # may hold anything — including directories, which unlink() cannot remove.
@@ -211,11 +236,56 @@ class City:
         self.ledger_append(CommitEntry(
             event="commit",
             work_id=work_id,
-            words=min(len(words), self.config["max_words"]),
-            truncated=truncated,
+            words=len(text.split()),
             created=datetime.now(timezone.utc).isoformat(),
         ))
+
+        # The log is permanent and takes everything; the zeitgeist is the Author's
+        # memory and takes only what passed. A rejected work is kept and readable
+        # forever, but no Author ever reads it, so it shapes nothing that follows.
+        reason = self.validate_work(log_entry)
+        if reason is None:
+            (self.zeitgeist / f"{work_id}.md").hardlink_to(log_entry)
+        else:
+            self.ledger_append(RejectEntry(
+                event="reject",
+                work_id=work_id,
+                reason=reason,
+                rejected=datetime.now(timezone.utc).isoformat(),
+            ))
+            print(f"  rejected {work_id}: {reason}", flush=True)
         return work_id
+
+    def validate_work(self, work: Path) -> str | None:
+        """Judge a committed work. Returns None if valid, else why it was rejected.
+
+        A city with no validator accepts everything.
+
+        A validator command is run:
+        `{validator_cmd} {path/to/w0034.md}`
+        With exit code 0 meaning accept and stderr reported on rejection.
+        """
+        cmd = self.config.get("validator_cmd")
+        if not cmd:
+            return None
+        # Neutral cwd, as for the agents: a validator that executes the work it is
+        # judging must not be able to see the City it is judging it for.
+        with tempfile.TemporaryDirectory() as neutral:
+            try:
+                result = subprocess.run(
+                    [*cmd, str(work.resolve())],
+                    capture_output=True, text=True, cwd=neutral,
+                    timeout=VALIDATOR_TIMEOUT,
+                )
+            except subprocess.TimeoutExpired:
+                return f"validator timed out after {VALIDATOR_TIMEOUT}s"
+            except OSError as exc:
+                # A missing or unrunnable validator must not be silently permissive.
+                return f"validator could not be run: {exc}"
+        if result.returncode == 0:
+            return None
+        return (result.stderr.strip() or result.stdout.strip()
+                or f"validator exited {result.returncode}")
 
     def evict_overflow(self) -> list[str]:
         evicted: list[str] = []
@@ -306,7 +376,9 @@ def init(
     path: Path,
     total_works: int = 50,
     max_num_works: int = 15,
-    max_words: int = 100,
+    max_words: int = typer.Option(
+        100, help="word budget for the default sentence validator"
+    ),
     charter: str = DEFAULT_CHARTER,
     author_cmd: list[str] = typer.Option(DEFAULT_AUTHOR_CMD),
     recall_every: int = typer.Option(
@@ -314,6 +386,14 @@ def init(
         help="archivist recalls a work every N works (0 disables)",
     ),
     archivist_charter: str = DEFAULT_ARCHIVIST_CHARTER,
+    validator_cmd: list[str] = typer.Option(
+        None,
+        help="command judging each work (its path is appended); "
+             "defaults to the sentence word-budget validator",
+    ),
+    validate: bool = typer.Option(
+        True, help="--no-validate accepts every work unjudged"
+    ),
 ) -> None:
     """Create a new city folder."""
     if (path / "city.json").exists():
@@ -324,7 +404,10 @@ def init(
         author_cmd=author_cmd,
         max_num_works=max_num_works,
         total_works=total_works,
-        max_words=max_words,
+        validator_cmd=(
+            (list(validator_cmd or []) or sentence_validator_cmd(max_words))
+            if validate else []
+        ),
         archivist_charter=archivist_charter,
         recall_every=recall_every,
     ))

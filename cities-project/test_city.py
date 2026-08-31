@@ -46,10 +46,19 @@ def test_work_ids_increment(tmp_path):
     assert city.commit_work("Two.") == "w0002"
 
 
-def test_word_cap_truncates(tmp_path):
+def test_work_is_stored_verbatim(tmp_path):
+    """Nothing reshapes the Author's output — a work over any length budget is
+    still committed whole, because a work may be code, where truncation is fatal."""
     city = make_city(tmp_path, max_words=5)
     work_id = city.commit_work("one two three four five six seven")
-    assert (city.log / f"{work_id}.md").read_text() == "one two three four five\n"
+    assert (city.log / f"{work_id}.md").read_text() == "one two three four five six seven\n"
+
+
+def test_multiline_work_survives_commit(tmp_path):
+    city = make_city(tmp_path)
+    script = "import numpy as np\n\ndef make():\n    return np.zeros((256, 256))"
+    work_id = city.commit_work(script)
+    assert (city.log / f"{work_id}.md").read_text() == script + "\n"
 
 
 def test_evict_overflow_oldest_first(tmp_path):
@@ -183,3 +192,68 @@ def test_author_empty_output_raises(tmp_path):
     city = make_city(tmp_path, author_cmd=["sh", "-c", "true"])
     with pytest.raises(RuntimeError, match="no output"):
         city.step()
+
+
+# -- the validator ----------------------------------------------------------
+#
+# A validator judges a finished work. It never rewrites one: a work that fails is
+# kept in the log forever and simply never enters the zeitgeist, so no Author ever
+# reads it and it shapes nothing that follows.
+
+REJECT_ALL = ["sh", "-c", "echo 'not to my taste' >&2; exit 1"]
+
+
+def test_no_validator_accepts_every_work(tmp_path):
+    city = make_city(tmp_path)  # no validator_cmd at all
+    city.commit_work("Unjudged.")
+    assert [p.stem for p in city.zeitgeist_works()] == ["w0001"]
+    assert '"reject"' not in city.ledger_file.read_text()
+
+
+def test_rejected_work_stays_in_log_but_never_enters_zeitgeist(tmp_path):
+    city = make_city(tmp_path, validator_cmd=REJECT_ALL)
+    work_id = city.commit_work("Doomed.")
+    assert (city.log / f"{work_id}.md").read_text() == "Doomed.\n"
+    assert city.zeitgeist_works() == []
+    assert not (city.zeitgeist / f"{work_id}.md").exists()
+
+
+def test_rejection_is_recorded_with_its_reason(tmp_path):
+    city = make_city(tmp_path, validator_cmd=REJECT_ALL)
+    city.commit_work("Doomed.")
+    events = city.ledger()
+    assert [e["event"] for e in events] == ["commit", "reject"]
+    assert events[1]["work_id"] == "w0001"
+    assert events[1]["reason"] == "not to my taste"
+
+
+def test_rejected_work_still_consumes_its_id(tmp_path):
+    # The log is append-only and permanent, so a rejected work's id is spent.
+    city = make_city(tmp_path, validator_cmd=REJECT_ALL)
+    assert city.commit_work("First.") == "w0001"
+    assert city.commit_work("Second.") == "w0002"
+    assert [p.stem for p in city.log_works()] == ["w0001", "w0002"]
+
+
+def test_rejected_work_is_absent_from_the_prompt(tmp_path):
+    city = make_city(tmp_path, validator_cmd=REJECT_ALL)
+    city.commit_work("Never read.")
+    assert "Never read." not in city.build_prompt()
+
+
+def test_unrunnable_validator_rejects_rather_than_permits(tmp_path):
+    city = make_city(tmp_path, validator_cmd=["./no-such-validator"])
+    city.commit_work("Unjudgeable.")
+    assert city.zeitgeist_works() == []
+    assert "could not be run" in city.ledger()[-1]["reason"]
+
+
+def test_sentence_validator_enforces_the_word_budget(tmp_path):
+    from city import sentence_validator_cmd
+
+    city = make_city(tmp_path, validator_cmd=sentence_validator_cmd(max_words=5))
+    city.commit_work("one two three")
+    city.commit_work("one two three four five six seven")
+    assert [p.stem for p in city.zeitgeist_works()] == ["w0001"]
+    assert [p.stem for p in city.log_works()] == ["w0001", "w0002"]
+    assert "over the 5-word budget" in city.ledger()[-1]["reason"]
