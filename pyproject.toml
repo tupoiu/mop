@@ -115,3 +115,8 @@ cmd = "uvicorn viewer:app --host 127.0.0.1 --port 8010"
 [tool.poe.tasks.db-reset]
 help = "Delete the local SQLite conversations database."
 shell = "rm -f \"${CONVERSATIONS_DB_PATH:-conversations.db}\" && echo 'database removed'"
+
+[tool.uv.workspace]
+members = [
+    "cities-project",
+]
