@@ -40,6 +40,12 @@ FETCH_REWRITES = [
     ("await fetch('/api/cities')", "await fetch('api/cities.json')"),
 ]
 
+# Image URLs in a payload look like `/api/cities/{city}/{kind}/{file}.png`, served at
+# runtime by viewer.py's routes. On a static host there are no routes, so the bytes
+# are copied to that same path under the out dir; this maps the URL's `{kind}` back
+# to the folder inside the city that holds the file.
+ASSET_DIRS = {"images": "log", "and_scene": "and_scene"}
+
 
 class Published(TypedDict):
     cities: list[str]
@@ -72,6 +78,53 @@ def rewrite_fetches(html: str) -> str:
     return html
 
 
+def relativise(payload: dict) -> dict:
+    """Make the payload's image URLs relative to the page.
+
+    `rewrite_fetches` handles the URLs written into the HTML, but these ones ride in
+    the data. They are absolute (`/api/...`) so the live server can serve them from
+    any page; the published site sits in a subfolder, where an absolute path would
+    resolve against the domain root and 404.
+    """
+    for work in payload["works"]:
+        if work["image"]:
+            work["image"] = work["image"].removeprefix("/")
+    scene = payload.get("and_scene")
+    if scene:
+        scene["images"] = [url.removeprefix("/") for url in scene["images"]]
+    return payload
+
+
+def asset_sources(payload: dict) -> list[tuple[str, Path]]:
+    """(relative url, source file) for every image a relativised payload references."""
+    urls = [work["image"] for work in payload["works"] if work["image"]]
+    scene = payload.get("and_scene")
+    if scene:
+        urls += scene["images"]
+    sources = []
+    for url in urls:
+        _, _, city, kind, filename = url.split("/")
+        sources.append((url, viewer.CITIES_DIR / city / ASSET_DIRS[kind] / filename))
+    return sources
+
+
+def copy_assets(payload: dict, out: Path) -> None:
+    """Copy every image the payload points at into the published tree.
+
+    A payload can only name a file `viewer.city_payload` found on disk, so a miss here
+    means the two have drifted — fail rather than publish a page full of dead images.
+    """
+    for url, src in asset_sources(payload):
+        if not src.is_file():
+            raise SystemExit(
+                f"payload references {url!r} but {src} does not exist. The viewer's "
+                "asset layout changed; update ASSET_DIRS before publishing."
+            )
+        dest = out / url
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+
+
 def publish(out: Path) -> Published:
     cities = viewer.list_cities()
     if not cities:
@@ -85,8 +138,9 @@ def publish(out: Path) -> Published:
 
     (out / "api" / "cities.json").write_text(json.dumps({"cities": cities}) + "\n")
     for name in cities:
-        payload = viewer.city_payload(name)
+        payload = relativise(viewer.city_payload(name))
         (api / f"{name}.json").write_text(json.dumps(payload) + "\n")
+        copy_assets(payload, out)
 
     html = viewer.INDEX_HTML.read_text()
     (out / "index.html").write_text(rewrite_fetches(html))
