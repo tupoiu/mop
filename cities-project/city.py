@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -61,21 +62,20 @@ DEFAULT_ARCHIVIST_CHARTER = (
 
 DEFAULT_RECALL_EVERY = 10
 
-VALIDATORS_DIR = Path(__file__).resolve().parent / "validators"
-
 # How long a validator gets before it is treated as a failure. Generous, because a
 # validator may have to execute the work it is judging.
 VALIDATOR_TIMEOUT = 120
 
 
-def sentence_validator_cmd(max_words: int) -> list[str]:
-    """The default validator for a sentence city: enforce the word budget.
+def absolutise(cmd: list[str]) -> list[str]:
+    """Make any token that names an existing file into an absolute path.
 
-    Absolute paths and the running interpreter, because a validator is invoked from a
-    neutral temporary directory and so cannot depend on the caller's cwd.
+    Commands in city.json are run from a neutral temporary directory, so a relative
+    path like `validators/max_words.py` would not be found and every work would be
+    rejected for an unrunnable validator. Resolving at init time means the config
+    keeps working wherever it is later run from.
     """
-    return [sys.executable, str(VALIDATORS_DIR / "max_words.py"),
-            "--max-words", str(max_words)]
+    return [str(Path(t).resolve()) if Path(t).is_file() else t for t in cmd]
 
 
 class CityConfig(TypedDict, total=False):
@@ -376,23 +376,21 @@ def init(
     path: Path,
     total_works: int = 50,
     max_num_works: int = 15,
-    max_words: int = typer.Option(
-        100, help="word budget for the default sentence validator"
-    ),
     charter: str = DEFAULT_CHARTER,
-    author_cmd: list[str] = typer.Option(DEFAULT_AUTHOR_CMD),
+    author_cmd: str = typer.Option(
+        shlex.join(DEFAULT_AUTHOR_CMD),
+        help="shell-quoted command for the Author; the prompt arrives on stdin",
+    ),
     recall_every: int = typer.Option(
         DEFAULT_RECALL_EVERY,
         help="archivist recalls a work every N works (0 disables)",
     ),
     archivist_charter: str = DEFAULT_ARCHIVIST_CHARTER,
-    validator_cmd: list[str] = typer.Option(
-        None,
-        help="command judging each work (its path is appended); "
-             "defaults to the sentence word-budget validator",
-    ),
-    validate: bool = typer.Option(
-        True, help="--no-validate accepts every work unjudged"
+    validator_cmd: str = typer.Option(
+        "",
+        help="shell-quoted command judging each work, e.g. "
+             "'python validators/max_words.py --max-words 100'. The work's path is "
+             "appended. Empty (the default) accepts every work unjudged.",
     ),
 ) -> None:
     """Create a new city folder."""
@@ -401,13 +399,10 @@ def init(
         raise typer.Exit(1)
     City.init(path, CityConfig(
         charter=charter,
-        author_cmd=author_cmd,
+        author_cmd=shlex.split(author_cmd),
         max_num_works=max_num_works,
         total_works=total_works,
-        validator_cmd=(
-            (list(validator_cmd or []) or sentence_validator_cmd(max_words))
-            if validate else []
-        ),
+        validator_cmd=absolutise(shlex.split(validator_cmd)),
         archivist_charter=archivist_charter,
         recall_every=recall_every,
     ))
