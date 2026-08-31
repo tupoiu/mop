@@ -6,6 +6,7 @@ See also [rough edges](scripts/ROUGH_EDGES.md) — a claude generated list of ro
 
 ### New work types
  - Visualisations of code (maybe the output can be a png of a fixed dimension)
+   - "Write a python program which generates a 256x256 numpy array of floats. This will be validated on output (you can validate it with `python validate_output.py`). That array will be rendered as a greyscale image of floats. You can make something beatiful, trust me. Your output should be a python script of less than 100 lines which just depends on numpy.".
  - Website (or idea for website?). 
     - If I had infinite credits, I'd do whole webapps with the taste metric being how well it makes other agents able to complete a task. For example, you could make it build a company ethics research tool and continually build prototypes of research tools (which could be quite restricted in size) with a "red team" agent finding out whether any of the findings are false or not completely justified
  - ASCII Art
