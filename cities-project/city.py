@@ -23,7 +23,6 @@ Usage:
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import shutil
@@ -33,6 +32,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypedDict
+
+import typer
 
 DEFAULT_CHARTER = (
     "You are the Author of this City. Below is the zeitgeist — everything the "
@@ -297,55 +298,63 @@ class City:
                       flush=True)
 
 
+app = typer.Typer(help=__doc__, add_completion=False, no_args_is_help=True)
+
+
+@app.command()
+def init(
+    path: Path,
+    total_works: int = 50,
+    max_num_works: int = 15,
+    max_words: int = 100,
+    charter: str = DEFAULT_CHARTER,
+    author_cmd: list[str] = typer.Option(DEFAULT_AUTHOR_CMD),
+    recall_every: int = typer.Option(
+        DEFAULT_RECALL_EVERY,
+        help="archivist recalls a work every N works (0 disables)",
+    ),
+    archivist_charter: str = DEFAULT_ARCHIVIST_CHARTER,
+) -> None:
+    """Create a new city folder."""
+    if (path / "city.json").exists():
+        typer.echo(f"{path} is already a city", err=True)
+        raise typer.Exit(1)
+    City.init(path, CityConfig(
+        charter=charter,
+        author_cmd=author_cmd,
+        max_num_works=max_num_works,
+        total_works=total_works,
+        max_words=max_words,
+        archivist_charter=archivist_charter,
+        recall_every=recall_every,
+    ))
+    typer.echo(f"city initialised at {path}")
+
+
+@app.command()
+def run(path: Path) -> None:
+    """Run the city until it reaches its total number of works."""
+    City(path).run()
+
+
+@app.command()
+def step(path: Path) -> None:
+    """Run one cycle only."""
+    work_id = City(path).step()
+    typer.echo(work_id)
+
+
+@app.command()
+def recall(path: Path, work_id: str) -> None:
+    """Return an archived work to the zeitgeist."""
+    City(path).recall(work_id)
+    typer.echo(f"recalled {work_id} into the zeitgeist")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    p_init = sub.add_parser("init", help="create a new city folder")
-    p_init.add_argument("path", type=Path)
-    p_init.add_argument("--total-works", type=int, default=50)
-    p_init.add_argument("--max-num-works", type=int, default=15)
-    p_init.add_argument("--max-words", type=int, default=100)
-    p_init.add_argument("--charter", default=DEFAULT_CHARTER)
-    p_init.add_argument("--author-cmd", nargs="+", default=DEFAULT_AUTHOR_CMD)
-    p_init.add_argument("--recall-every", type=int, default=DEFAULT_RECALL_EVERY,
-                        help="archivist recalls a work every N works (0 disables)")
-    p_init.add_argument("--archivist-charter", default=DEFAULT_ARCHIVIST_CHARTER)
-
-    for name in ("run", "step"):
-        p = sub.add_parser(name)
-        p.add_argument("path", type=Path)
-
-    p_recall = sub.add_parser("recall", help="return an archived work to the zeitgeist")
-    p_recall.add_argument("path", type=Path)
-    p_recall.add_argument("work_id")
-
-    args = parser.parse_args(argv)
-
-    if args.command == "init":
-        if (args.path / "city.json").exists():
-            print(f"{args.path} is already a city", file=sys.stderr)
-            return 1
-        City.init(args.path, CityConfig(
-            charter=args.charter,
-            author_cmd=args.author_cmd,
-            max_num_works=args.max_num_works,
-            total_works=args.total_works,
-            max_words=args.max_words,
-            archivist_charter=args.archivist_charter,
-            recall_every=args.recall_every,
-        ))
-        print(f"city initialised at {args.path}")
-    elif args.command == "run":
-        City(args.path).run()
-    elif args.command == "step":
-        work_id = City(args.path).step()
-        print(work_id)
-    elif args.command == "recall":
-        City(args.path).recall(args.work_id)
-        print(f"recalled {args.work_id} into the zeitgeist")
+    app(args=argv, standalone_mode=False)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    app()
