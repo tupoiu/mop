@@ -22,6 +22,17 @@ Scope is a **proof of concept**. Tick items as they land.
   what passed. So a rejected work is kept and readable forever, but no Author ever reads
   it and it shapes nothing that follows. It still spends its work id.
 - **Staying on the `claude` CLI.** No harness change.
+- **The work hands its arrays over on disk, at `out/art.npz`.** The script must write
+  them there, relative to its own working directory. The validator reads that file; it
+  never parses stdout. So the script's stdout is free for anything, and a script that
+  writes nothing simply fails validation.
+- **Rendering lives in the validator**, behind a `--render` flag or a `render`
+  subcommand, so judging and drawing are separable but the work is executed once.
+- **Rendered PNGs are committed.** `cities/` is already tracked, so no `.gitignore` work.
+- **No default validator.** `--max-words` is gone from `city.py init`; a city gets a
+  validator only if `--validator-cmd` says so, and no `--validator-cmd` means every work
+  is accepted unjudged. The word budget is now just one validator invocation among
+  others, and `city.py` no longer knows the word "sentence".
 - **One composite validator script for code-viz.** `validator_cmd` stays a single
   command rather than growing into a list. Every code-viz check — the line cap, the
   array's shape and dtype, rendering — lives in one script, which also means a work is
@@ -60,6 +71,13 @@ Scope is a **proof of concept**. Tick items as they land.
 - [x] Tests: validator absent, rejects, reason recorded, id still spent, rejected work
       absent from the prompt, unrunnable validator, and the real sentence validator
       enforcing its budget. **26 tests pass.**
+- [x] **Dropped the `--max-words` default.** `init` takes `--validator-cmd` only; the
+      sentence-specific helper is gone from `city.py`. `--validator-cmd` and
+      `--author-cmd` now take a **single shell-quoted string** (`shlex.split`), because
+      Typer's `list[str]` options are repeat-per-token and unusable for a command with
+      its own flags. Tokens naming an existing file are resolved to absolute paths at
+      init time — otherwise a relative `validators/max_words.py` is unrunnable from the
+      neutral cwd and *every* work gets rejected.
 - [ ] Test the `VALIDATOR_TIMEOUT` path — the only branch of `validate_work()` not yet
       covered.
 
@@ -75,17 +93,31 @@ stderr to reject. It performs each check in order and stops at the first failure
       a class, though that script itself stays dependency-free.
 - [ ] Line cap first, before executing anything — it's the cheapest check and needs no
       subprocess. Roadmap asks for under 100 lines; make it a `--max-lines` flag.
-- [ ] Execute the work and obtain its array. **Decide the hand-off**: does the script
-      print the array, expose a known function, or write a `.npy`? The roadmap prompt
-      only says "generates a 256×256 numpy array", so this contract needs pinning down
-      and stating in the charter.
-- [ ] Assert 256×256, float dtype, all finite.
-- [ ] Render array → fixed-size greyscale PNG, written as `w####.png` beside the work.
-      **Decide** whether rendering belongs in the validator at all: it is a side effect,
-      not a judgement, but keeping it here means the work is executed exactly once.
-- [ ] **Sandbox and timeout.** This executes model-generated code. `city.py` already
-      gives validators a neutral cwd and a 120s timeout, which is a starting point and
-      not sufficient on its own.
+- [ ] Execute the work in a scratch directory and read `out/art.npz` from it. Reject if
+      the file is missing, unreadable, or not an npz.
+- [ ] Assert 256×256, float dtype, all finite. **Open**: an `.npz` holds *many* arrays
+      under names — decide whether to require exactly one, a fixed key, or to check every
+      array in it. Whatever is chosen has to appear in the charter.
+- [ ] Render array → fixed-size greyscale PNG as `w####.png` beside the work, behind
+      `--render`.
+- [ ] **Sandbox.** bubblewrap is available and works unprivileged here — `bwrap 0.8.0`
+      at `/usr/bin/bwrap`. This recipe is **verified in this container**: network
+      unreachable, `/workspace` invisible, and the work's output still readable on the
+      host afterwards:
+
+      ```sh
+      bwrap --ro-bind /usr /usr --ro-bind /bin /bin \
+            --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+            --dev /dev --tmpfs /tmp \
+            --bind "$scratch" /work --chdir /work \
+            --unshare-all --die-with-parent \
+            python3 work.py
+      ```
+
+      Note `--proc /proc` is **not** permitted here (`Operation not permitted`) — omit
+      it; Python runs fine without. The `--bind "$scratch" /work` is what lets the work
+      write `out/art.npz` somewhere the validator can then read. `city.py` supplies the
+      outer neutral cwd and the 120s timeout on top.
 - [ ] Tests with fixture scripts: valid, too many lines, wrong shape, wrong dtype,
       contains NaN/inf, raises on import, never terminates.
 
