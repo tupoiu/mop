@@ -3,6 +3,7 @@
 The author is faked with a shell command so no model calls happen here.
 """
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -249,9 +250,13 @@ def test_unrunnable_validator_rejects_rather_than_permits(tmp_path):
 
 
 def test_sentence_validator_enforces_the_word_budget(tmp_path):
-    from city import sentence_validator_cmd
-
-    city = make_city(tmp_path, validator_cmd=sentence_validator_cmd(max_words=5))
+    # Absolute paths and the running interpreter, because a validator is invoked from
+    # a neutral temporary directory and so cannot depend on the caller's cwd.
+    validator = Path(__file__).resolve().parent / "validators" / "max_words.py"
+    city = make_city(
+        tmp_path,
+        validator_cmd=[sys.executable, str(validator), "--max-words", "5"],
+    )
     city.commit_work("one two three")
     city.commit_work("one two three four five six seven")
     assert [p.stem for p in city.zeitgeist_works()] == ["w0001"]
