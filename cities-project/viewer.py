@@ -183,6 +183,18 @@ def overview() -> FileResponse:
     return FileResponse(OVERVIEW_MD, media_type="text/markdown")
 
 
+@app.get("/{name}")
+def city_page(name: str) -> FileResponse:
+    """Deep link to one city: same page, which reads the city out of the URL.
+
+    Declared last so it cannot shadow the routes above; a name that is not a city
+    404s rather than serving the page for a URL the viewer could not honour.
+    """
+    if name not in list_cities():
+        raise HTTPException(status_code=404, detail=f"no such city: {name}")
+    return FileResponse(INDEX_HTML)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")

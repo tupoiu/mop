@@ -46,6 +46,14 @@ FETCH_REWRITES = [
 # to the folder inside the city that holds the file.
 ASSET_DIRS = {"images": "log", "and_scene": "and_scene"}
 
+# A static host has no routes, so `/projects/cities/vienna` can only work if a real
+# `vienna/index.html` sits there. Each city gets a copy of the page with this tag
+# injected: one directory deeper, `<base href="../">` makes every relative URL —
+# the API snapshots, the images, the city links — resolve exactly as they do from
+# the root page, so the copy needs no other rewriting.
+HEAD_CLOSE = "</head>"
+CITY_BASE_TAG = '<base href="../">\n'
+
 
 class Published(TypedDict):
     cities: list[str]
@@ -76,6 +84,16 @@ def rewrite_fetches(html: str) -> str:
             )
         html = html.replace(old, new)
     return html
+
+
+def add_base_tag(html: str) -> str:
+    """Insert `<base href="../">` so a city page resolves URLs like the root page."""
+    if HEAD_CLOSE not in html:
+        raise SystemExit(
+            f"viewer_static/index.html no longer contains {HEAD_CLOSE!r}, so the "
+            "city pages cannot be given a <base> tag. Update CITY_BASE_TAG."
+        )
+    return html.replace(HEAD_CLOSE, CITY_BASE_TAG + HEAD_CLOSE, 1)
 
 
 def relativise(payload: dict) -> dict:
@@ -142,8 +160,12 @@ def publish(out: Path) -> Published:
         (api / f"{name}.json").write_text(json.dumps(payload) + "\n")
         copy_assets(payload, out)
 
-    html = viewer.INDEX_HTML.read_text()
-    (out / "index.html").write_text(rewrite_fetches(html))
+    html = rewrite_fetches(viewer.INDEX_HTML.read_text())
+    (out / "index.html").write_text(html)
+    city_html = add_base_tag(html)
+    for name in cities:
+        (out / name).mkdir(parents=True, exist_ok=True)
+        (out / name / "index.html").write_text(city_html)
 
     overview = (PROJECT_DIR / "OVERVIEW.md").read_text()
     (out / "OVERVIEW.md").write_text(drop_section(overview, DROPPED_SECTION))

@@ -50,6 +50,15 @@
     font: inherit; font-size: 14px; padding: 6px 10px; color: var(--ink);
     background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
   }
+  #city-links { display: flex; flex-wrap: wrap; gap: 8px; }
+  #city-links a {
+    font-size: 14px; padding: 6px 10px; text-decoration: none; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  }
+  #city-links a:hover { color: var(--ink); }
+  #city-links a[aria-current="page"] {
+    color: var(--ink); border-color: var(--accent);
+  }
   main { max-width: 900px; margin: 0 auto; padding: 24px 20px 80px; }
   .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
   .stat {
@@ -163,7 +172,7 @@
   <h1>Cities</h1>
   <span class="sub">a continual maker under a limited working memory</span>
   <span style="flex:1"></span>
-  <select id="city-select" aria-label="City"></select>
+  <nav id="city-links" aria-label="Cities"></nav>
 </header>
 
 <main>
@@ -347,14 +356,47 @@ async function loadCity(name) {
   render();
 }
 
+// The city in the URL, if the last path segment names one: `/vienna` on the live
+// server, `/projects/cities/vienna` on the published site. Anything else (the index
+// itself, an unknown name) falls back to the first city.
+function cityFromUrl(cities) {
+  const last = location.pathname.split('/').filter(Boolean).pop();
+  return cities.includes(last) ? last : cities[0];
+}
+
+// Hrefs are relative and carry no trailing slash, so they resolve to the right place
+// from both deployments: `vienna` from `/` is `/vienna`, which the live server serves
+// and a static host redirects to the published `vienna/` directory.
+function renderLinks(cities) {
+  $('#city-links').innerHTML = cities.map((c) => {
+    const current = c === state.city?.name ? ' aria-current="page"' : '';
+    return `<a href="${esc(c)}"${current}>${esc(c)}</a>`;
+  }).join('');
+}
+
 (async () => {
   loadOverview();
   const { cities } = await (await fetch('/api/cities')).json();
-  const sel = $('#city-select');
-  sel.innerHTML = cities.map((c) => `<option>${esc(c)}</option>`).join('');
-  sel.onchange = () => loadCity(sel.value);
-  if (cities.length) await loadCity(cities[0]); else render();
+  if (!cities.length) return render();
+
+  // Navigate without a reload, but leave the plain href intact so deep links,
+  // middle-click and a JS-less load all still land on a real page.
+  $('#city-links').addEventListener('click', (ev) => {
+    const a = ev.target.closest('a');
+    if (!a || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+    ev.preventDefault();
+    history.pushState({}, '', a.getAttribute('href'));
+    show(cities);
+  });
+  addEventListener('popstate', () => show(cities));
+
+  await show(cities);
 })();
+
+async function show(cities) {
+  await loadCity(cityFromUrl(cities));
+  renderLinks(cities);
+}
 </script>
 </body>
 </html>
