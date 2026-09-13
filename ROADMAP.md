@@ -1,10 +1,6 @@
----
-inclusion: always
----
-
 # Future Roadmap & Potential Improvements
 
-Ideas and enhancements to consider for future development. These are not committed plans — they inform design decisions and should be evaluated when relevant work is being specced.
+Ideas and enhancements to consider for future development. These are not committed plans - they inform design decisions and should be evaluated when relevant work is being specced.
 
 ## Backend / AI
 
@@ -54,7 +50,7 @@ I think we want the process to look roughly like this:
   - Toggle Web Fetch
   - Toggle Offline (both Web Search and Web Fetch)
 
-- **Keybinds** Other than the command palette, add "Ctrl + PageUp" and "Ctrl + PageDown" Keybinds to shift between chats.
+- **Keybinds** Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
 
 - **Refactor away from "golden-value tests" to typed structures** As of 28/06/2026, in test_ally.py, we have a "golden-value" test which fixes values of strings so that the ally panel's dependents can't break. To start with, the ally panel shouldn't really have dependents, but more importantly, fixing string values in tests locks in functionality that we want to be able to refactor. We should move to reflecting these specific values with enums/StrEnums. In addition we should do a sweep through the codebase of all other uses of this pattern, and audit them to see whether it makes sense to refactor. We may be able to do this with Haiku/a small model.
 
@@ -72,9 +68,12 @@ We could in theory parallelise this across subagents.
 
 - **Use TS instead of JS** Basically a free win on correctness.
 
-- **Add deptry and fix up dependency spaghetti** Should probably look like a `uv add --dev deptry`, running it, and fixing the errors, ensuring
+- **Add deptry and fix up dependency spaghetti** Should probably look like a `uv add --dev deptry`, running it, and fixing the errors.
 
 - **Add importlinter with acyclic-siblings and fix up dependency spaghetti** https://seddonym.me/2025/11/12/six-lines-of-code/
+
+
+### Claude's entries
 
 - **[nice to have] Expanded linting/checking** Beyond the linter audit and import-linter items above, build out a fuller deterministic check suite that AI agents run locally before claiming a task done (prompting is probabilistic; a failing check is not). Background reading: [Using Linters to Direct Agents (Factory.ai)](https://factory.ai/news/using-linters-to-direct-agents). Candidates:
   - **deptry** — unused/missing/transitive dependencies in `pyproject.toml` (likely what the "deptree" item above intended)
