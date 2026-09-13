@@ -9,10 +9,9 @@ Claude Code CLI so tools can be added without touching the server itself.
 ## Table of Contents
 
 1. [Local Run](#local-run)
-2. [Railway Deploy](#railway-deploy)
-3. [Access Control / Lock-down](#access-control--lock-down)
-4. [Environment Variables](#environment-variables)
-5. [How to Add a New Tool](#how-to-add-a-new-tool)
+2. [Access Control / Lock-down](#access-control--lock-down)
+3. [Environment Variables](#environment-variables)
+4. [How to Add a New Tool](#how-to-add-a-new-tool)
 
 ---
 
@@ -79,51 +78,6 @@ Run `poe --help` to see all available commands.
 
 ---
 
-## Railway Deploy
-
-Railway auto-detects `nixpacks.toml` and installs both Python 3.11 and Node.js 20, then runs
-the command in `Procfile` (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`). No Dockerfile
-is needed.
-
-### 1. Create a new Railway project
-
-```bash
-# Install the Railway CLI if you haven't already
-npm install -g @railway/cli
-railway login
-railway init
-```
-
-Or create the project from <https://railway.app> and connect your repository.
-
-### 2. Set required environment variables
-
-In the Railway dashboard go to **Variables** and add:
-
-| Variable | Notes |
-|----------|-------|
-| `ANTHROPIC_API_KEY` | Required. Your Anthropic API key. Never committed to the repo. |
-| `CONVERSATIONS_DB_PATH` | Set this **after** attaching a volume (see next step). |
-| `ANTHROPIC_MODEL` | Optional. Defaults to the SDK's built-in model. |
-
-### 3. Attach a Railway Volume for the database
-
-Conversation history is stored in the file pointed to by `CONVERSATIONS_DB_PATH`.
-Without a persistent volume, this file is lost on every redeploy.
-
-1. In the Railway dashboard, open your service and click **Add Volume**.
-2. Choose a mount path, for example `/data`.
-3. Set the environment variable: `CONVERSATIONS_DB_PATH=/data/conversations.db`
-
-Railway will keep the volume across deploys and restarts, so conversation history survives.
-
-### 4. Deploy
-
-Push to the branch connected to Railway, or trigger a manual deploy from the dashboard.
-Railway will run `nixpacks build` automatically.
-
----
-
 ## Access Control / Lock-down
 
 ### Current posture: the reverse proxy holds the gate
@@ -150,17 +104,13 @@ Generate the password hash with `caddy hash-password` and set `SITE_ADDRESS`,
 systemd unit reads. Bind the app itself to localhost so the only route in is through
 Caddy.
 
-On Railway (no Caddy in front), the app is unprotected on its public URL — do not deploy
-it there as-is.
-
 For self-hosted deployments, consider using [Tailscale](https://tailscale.com/kb/1223/funnel/) to expose the server securely without opening firewall ports.
 
 ---
 
 ## Environment Variables
 
-All variables can be placed in a `.env` file (copy from `.env.example`). In production
-they are set in the Railway Variables panel.
+All variables can be placed in a `.env` file (copy from `.env.example`).
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
