@@ -180,6 +180,9 @@ async def stream_turn(
                     # and DoneEvent still emit (Reqs 2.3, 3.3, 8.3).
                     analysis_task.cancel()
                     analysis = ally.AllyAnalysis(ally.TOPIC_PLACEHOLDER, "Other")
+                if session.title is None and analysis.topic != ally.TOPIC_PLACEHOLDER:
+                    await db.update_session_title(db_path, session.id, analysis.topic)
+
                 # Recompute over the updated history (now includes the reply).
                 updated = await db.list_messages(db_path, session.id)
                 yield ally.summary_event(updated, analysis, window)

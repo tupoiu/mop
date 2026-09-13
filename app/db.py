@@ -139,6 +139,15 @@ async def update_session_sdk_id(path: Path, session_id: str, sdk_session_id: str
         await conn.commit()
 
 
+async def update_session_title(path: Path, session_id: str, title: str) -> None:
+    async with _connect(path) as conn:
+        await conn.execute(
+            "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?",
+            (title, _now(), session_id),
+        )
+        await conn.commit()
+
+
 async def touch_session(path: Path, session_id: str) -> None:
     async with _connect(path) as conn:
         await conn.execute(
