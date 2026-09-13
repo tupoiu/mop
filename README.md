@@ -27,6 +27,8 @@ Claude Code CLI so tools can be added without touching the server itself.
 | uv | latest | `pip install uv` or <https://docs.astral.sh/uv/getting-started/installation/> |
 | Claude Code CLI | latest | `npm install -g @anthropic-ai/claude-code` |
 
+Caddy installed and using the .env file in this repo in its systemd unit.
+
 ### 1. Clone and install dependencies
 
 ```bash
