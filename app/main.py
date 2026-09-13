@@ -4,8 +4,8 @@ Responsibilities:
 - Lifespan: load settings, init DB, run tool discovery, stash settings +
   session_locks on app.state.
 - Static mount: serve frontend/ so GET / delivers index.html.
-- Route registration: all /api/* routes are defined here and protected by
-  the require_token dependency.
+- Route registration: all /api/* routes are defined here. Access control is
+  handled by the reverse proxy (Caddy basic auth), not by the app.
 """
 
 import asyncio
@@ -15,14 +15,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
+from fastapi import APIRouter, FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing_extensions import TypedDict
 
 from app import agent, tools
-from app.auth import require_token
 from app.config import Settings, load_settings
 from app.db import (
     append_message,
@@ -77,7 +76,7 @@ class _SendMessageBody(BaseModel):
 # API router  (registered before the static mount so it takes precedence)
 # ---------------------------------------------------------------------------
 
-_api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
+_api = APIRouter(prefix="/api")
 
 
 @_api.post("/sessions")

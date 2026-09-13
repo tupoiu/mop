@@ -5,7 +5,6 @@ Covers:
 - SSE bytes contain event: text then event: done in order
 - Persisted history matches what was streamed
 - 404 for unknown session id
-- 401 for missing auth
 - 409 for concurrent second POST to the same session
 Requirements: 1.3, 2.4, 2.6, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7
 """
@@ -23,9 +22,6 @@ import httpx
 import pytest
 
 from app.events import DoneEvent, ErrorEvent, TextEvent
-
-_TOKEN = "stream-test-token"
-_AUTH = {"Authorization": f"Bearer {_TOKEN}"}
 
 
 # ---------------------------------------------------------------------------
@@ -73,7 +69,6 @@ async def client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[httpx.AsyncClient]:
     db_file = tmp_path / "test.db"
-    monkeypatch.setenv("APP_AUTH_TOKEN", _TOKEN)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("CONVERSATIONS_DB_PATH", str(db_file))
 
@@ -111,7 +106,7 @@ async def client(
 
 @pytest.fixture()
 async def session_id(client: httpx.AsyncClient) -> str:
-    resp = await client.post("/api/sessions", json={}, headers=_AUTH)
+    resp = await client.post("/api/sessions", json={})
     assert resp.status_code == 200
     return str(resp.json()["id"])
 
@@ -136,7 +131,6 @@ async def test_send_message_returns_text_event_stream(
         "POST",
         f"/api/sessions/{session_id}/messages",
         json={"content": "hello"},
-        headers=_AUTH,
     ) as resp:
         assert resp.status_code == 200
         assert "text/event-stream" in resp.headers["content-type"]
@@ -167,7 +161,6 @@ async def test_send_message_yields_text_then_done_events(
         "POST",
         f"/api/sessions/{session_id}/messages",
         json={"content": "hi"},
-        headers=_AUTH,
     ) as resp:
         raw = await resp.aread()
 
@@ -205,11 +198,10 @@ async def test_send_message_persists_user_and_assistant_rows(
         "POST",
         f"/api/sessions/{session_id}/messages",
         json={"content": "my question"},
-        headers=_AUTH,
     ) as resp:
         await resp.aread()
 
-    hist = await client.get(f"/api/sessions/{session_id}/messages", headers=_AUTH)
+    hist = await client.get(f"/api/sessions/{session_id}/messages")
     messages = hist.json()["messages"]
     assert len(messages) >= 1
     assert messages[0]["role"] == "user"
@@ -234,7 +226,6 @@ async def test_send_message_yields_error_event_on_failure(
         "POST",
         f"/api/sessions/{session_id}/messages",
         json={"content": "oops"},
-        headers=_AUTH,
     ) as resp:
         raw = await resp.aread()
 
@@ -245,7 +236,7 @@ async def test_send_message_yields_error_event_on_failure(
 
 
 # ---------------------------------------------------------------------------
-# 404 / 401
+# 404: unknown session
 # ---------------------------------------------------------------------------
 
 
@@ -255,20 +246,8 @@ async def test_send_message_returns_404_for_unknown_session(
     resp = await client.post(
         "/api/sessions/does-not-exist/messages",
         json={"content": "hi"},
-        headers=_AUTH,
     )
     assert resp.status_code == 404
-
-
-async def test_send_message_returns_401_without_auth(
-    client: httpx.AsyncClient,
-    session_id: str,
-) -> None:
-    resp = await client.post(
-        f"/api/sessions/{session_id}/messages",
-        json={"content": "hi"},
-    )
-    assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +285,6 @@ async def test_send_message_returns_409_when_session_locked(
     resp = await client.post(
         f"/api/sessions/{session_id}/messages",
         json={"content": "second"},
-        headers=_AUTH,
     )
     assert resp.status_code == 409
     assert resp.json()["error"] == "session_busy"
@@ -317,5 +295,5 @@ async def test_send_message_returns_409_when_session_locked(
 
 
 async def _consume_stream(client: httpx.AsyncClient, url: str, body: dict[str, Any]) -> bytes:
-    async with client.stream("POST", url, json=body, headers=_AUTH) as resp:
+    async with client.stream("POST", url, json=body) as resp:
         return await resp.aread()

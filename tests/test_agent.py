@@ -37,7 +37,6 @@ def _stub_analyze(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _settings(model: str | None = None) -> Settings:
     return Settings(
-        app_auth_token="t",
         anthropic_api_key="k",
         conversations_db_path=Path("/dev/null"),
         anthropic_model=model,

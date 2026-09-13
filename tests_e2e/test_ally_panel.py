@@ -15,11 +15,8 @@ from playwright.sync_api import Page, expect
 
 
 def _setup(page: Page, stub_url: str) -> None:
-    """Navigate to the app and dismiss the in-memory token modal."""
+    """Navigate to the app."""
     page.goto(f"{stub_url}/")
-    page.locator("#token-input").fill("test-token")
-    page.locator("#token-form button[type=submit]").click()
-    expect(page.locator("#token-modal")).to_be_hidden()
 
 
 def _send_stub_turn(page: Page) -> None:

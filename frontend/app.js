@@ -1,47 +1,14 @@
-// In-memory token store. Held only in this module's closure for the page
-// session; never written to localStorage, sessionStorage, or cookies. A full
-// reload drops it and re-prompts the operator.
-let authToken = null;
 let activeSessionId = null;
-
-export function getToken() { return authToken; }
-export function setToken(value) { authToken = value; }
-export function clearToken() { authToken = null; }
-
-// --- Token modal ---
-
-function showTokenModal() {
-  return new Promise((resolve) => {
-    const modal = document.getElementById("token-modal");
-    const form = document.getElementById("token-form");
-    const input = document.getElementById("token-input");
-    modal.hidden = false;
-    input.focus();
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const value = input.value.trim();
-      if (!value) return;
-      setToken(value);
-      input.value = "";
-      modal.hidden = true;
-      resolve(value);
-    }, { once: true });
-  });
-}
-
-async function ensureToken() {
-  if (authToken) return authToken;
-  return showTokenModal();
-}
 
 // --- API helpers ---
 
 async function api(method, path, body) {
-  const headers = { "Authorization": `Bearer ${authToken}` };
+  const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const resp = await fetch(path, {
     method,
     headers,
+    credentials: "include",
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -159,7 +126,7 @@ function resetAllyPanel() {
   if (warning) warning.hidden = true;
 }
 
-// --- SSE consumer (fetch + ReadableStream; native EventSource can't send headers) ---
+// --- SSE consumer (fetch + ReadableStream; native EventSource can't POST a body) ---
 
 function parseSSEBlock(block) {
   let type = null;
@@ -179,10 +146,8 @@ function parseSSEBlock(block) {
 async function streamTurn(sessionId, userContent) {
   const resp = await fetch(`/api/sessions/${sessionId}/messages`, {
     method: "POST",
-    headers: {
-      "Authorization": `Bearer ${authToken}`,
-      "Content-Type": "application/json",
-    },
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content: userContent }),
   });
 
@@ -260,7 +225,6 @@ async function streamTurn(sessionId, userContent) {
 // --- Init ---
 
 async function init() {
-  await ensureToken();
   await loadSessions();
 
   document.getElementById("new-chat").addEventListener("click", async () => {

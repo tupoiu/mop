@@ -1,8 +1,9 @@
-"""Smoke test for the SPA shell: token modal appears, submits, hides, and no
-auth state is persisted to localStorage, sessionStorage, or cookies.
+"""Smoke test for the SPA shell: it loads without any in-app auth step (access
+control lives in the reverse proxy) and persists no auth state of its own to
+localStorage, sessionStorage, or cookies.
 
-Covers requirements 8.1, 8.2, 8.4 (Playwright shell coverage; in-memory-only
-token; exposed via `poe test-e2e`).
+Covers requirements 8.1, 8.2, 8.4 (Playwright shell coverage; exposed via
+`poe test-e2e`).
 Also covers requirement 5.9 (Enter-to-send / Shift+Enter-for-newline).
 """
 
@@ -10,23 +11,14 @@ from playwright.sync_api import Page, expect
 
 
 def _setup(page: Page, stub_url: str) -> None:
-    """Navigate to the app and dismiss the token modal."""
-    page.goto(f"{stub_url}/")
-    page.locator("#token-input").fill("test-token")
-    page.locator("#token-form button[type=submit]").click()
-    expect(page.locator("#token-modal")).to_be_hidden()
-
-
-def test_spa_shell_token_modal_in_memory_only(page: Page, stub_url: str) -> None:
+    """Navigate to the app."""
     page.goto(f"{stub_url}/")
 
-    modal = page.locator("#token-modal")
-    expect(modal).to_be_visible()
 
-    page.locator("#token-input").fill("test-token")
-    page.locator("#token-form button[type=submit]").click()
+def test_spa_shell_stores_no_auth_state(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
 
-    expect(modal).to_be_hidden()
+    expect(page.locator("#session-list li").first).to_be_visible()
 
     local_keys = page.evaluate("() => Object.keys(localStorage)")
     session_keys = page.evaluate("() => Object.keys(sessionStorage)")

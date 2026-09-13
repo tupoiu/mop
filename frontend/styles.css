@@ -227,38 +227,3 @@ button {
 }
 
 button:hover { filter: brightness(1.1); }
-
-.modal {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.65);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.modal[hidden] { display: none; }
-
-.modal-card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 24px;
-  width: min(420px, 90vw);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.modal-card h2 { margin: 0; font-size: 16px; }
-.modal-card p { margin: 0; color: var(--muted); font-size: 13px; }
-
-.modal-card input {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px;
-  font-size: 14px;
-}

@@ -203,7 +203,6 @@ def test_evaluate_warning_matrix_outside_window():
 
 def _settings() -> Settings:
     return Settings(
-        app_auth_token="t",
         anthropic_api_key="k",
         conversations_db_path=Path("/dev/null"),
         anthropic_model=None,
@@ -273,7 +272,6 @@ async def test_analyze_uses_summary_model_and_caps_transcript(
         capture=capture,
     )
     settings = Settings(
-        app_auth_token="t",
         anthropic_api_key="k",
         conversations_db_path=Path("/dev/null"),
         anthropic_model=None,

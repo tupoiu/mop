@@ -14,11 +14,6 @@ from playwright.sync_api import Page, expect
 def test_sse_consumer_renders_assistant_bubble_and_tool_blocks(page: Page, stub_url: str) -> None:
     page.goto(f"{stub_url}/")
 
-    # Dismiss token modal
-    page.locator("#token-input").fill("test-token")
-    page.locator("#token-form button[type=submit]").click()
-    expect(page.locator("#token-modal")).to_be_hidden()
-
     # Sidebar should list the stub session after load
     sidebar_entry = page.locator("#session-list li").first
     expect(sidebar_entry).to_be_visible()

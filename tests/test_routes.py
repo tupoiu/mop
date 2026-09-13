@@ -17,17 +17,13 @@ from pathlib import Path
 import httpx
 import pytest
 
-_TOKEN = "routes-test-token"
-_AUTH = {"Authorization": f"Bearer {_TOKEN}"}
-
 
 @pytest.fixture()
 async def client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[httpx.AsyncClient]:
-    """Start the app via its ASGI lifespan, yield an authenticated client."""
+    """Start the app via its ASGI lifespan, yield a client bound to it."""
     db_file = tmp_path / "test.db"
-    monkeypatch.setenv("APP_AUTH_TOKEN", _TOKEN)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("CONVERSATIONS_DB_PATH", str(db_file))
 
@@ -69,7 +65,7 @@ async def client(
 
 
 async def test_create_session_returns_session_fields(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={}, headers=_AUTH)
+    resp = await client.post("/api/sessions", json={})
     assert resp.status_code == 200
     body = resp.json()
     assert "id" in body
@@ -80,20 +76,9 @@ async def test_create_session_returns_session_fields(client: httpx.AsyncClient) 
 
 
 async def test_create_session_with_title(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={"title": "My Session"}, headers=_AUTH)
+    resp = await client.post("/api/sessions", json={"title": "My Session"})
     assert resp.status_code == 200
     assert resp.json()["title"] == "My Session"
-
-
-async def test_create_session_requires_auth(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={})
-    assert resp.status_code == 401
-    assert resp.headers.get("www-authenticate") == "Bearer"
-
-
-async def test_create_session_rejects_wrong_token(client: httpx.AsyncClient) -> None:
-    resp = await client.post("/api/sessions", json={}, headers={"Authorization": "Bearer wrong"})
-    assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -102,26 +87,21 @@ async def test_create_session_rejects_wrong_token(client: httpx.AsyncClient) -> 
 
 
 async def test_list_sessions_includes_created_session(client: httpx.AsyncClient) -> None:
-    session_id = (await client.post("/api/sessions", json={}, headers=_AUTH)).json()["id"]
+    session_id = (await client.post("/api/sessions", json={})).json()["id"]
 
-    resp = await client.get("/api/sessions", headers=_AUTH)
+    resp = await client.get("/api/sessions")
     assert resp.status_code == 200
     ids = [s["id"] for s in resp.json()["sessions"]]
     assert session_id in ids
 
 
 async def test_list_sessions_ordered_most_recent_first(client: httpx.AsyncClient) -> None:
-    id1 = (await client.post("/api/sessions", json={}, headers=_AUTH)).json()["id"]
+    id1 = (await client.post("/api/sessions", json={})).json()["id"]
     await asyncio.sleep(0.005)  # ensure distinct updated_at timestamps
-    id2 = (await client.post("/api/sessions", json={}, headers=_AUTH)).json()["id"]
+    id2 = (await client.post("/api/sessions", json={})).json()["id"]
 
-    ids = [s["id"] for s in (await client.get("/api/sessions", headers=_AUTH)).json()["sessions"]]
+    ids = [s["id"] for s in (await client.get("/api/sessions")).json()["sessions"]]
     assert ids.index(id2) < ids.index(id1)
-
-
-async def test_list_sessions_requires_auth(client: httpx.AsyncClient) -> None:
-    resp = await client.get("/api/sessions")
-    assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -130,18 +110,14 @@ async def test_list_sessions_requires_auth(client: httpx.AsyncClient) -> None:
 
 
 async def test_get_messages_empty_for_new_session(client: httpx.AsyncClient) -> None:
-    session_id = (await client.post("/api/sessions", json={}, headers=_AUTH)).json()["id"]
-    resp = await client.get(f"/api/sessions/{session_id}/messages", headers=_AUTH)
+    session_id = (await client.post("/api/sessions", json={})).json()["id"]
+    resp = await client.get(f"/api/sessions/{session_id}/messages")
     assert resp.status_code == 200
     assert resp.json() == {"messages": []}
 
 
 async def test_get_messages_returns_404_for_unknown_id(client: httpx.AsyncClient) -> None:
-    resp = await client.get("/api/sessions/does-not-exist/messages", headers=_AUTH)
+    resp = await client.get("/api/sessions/does-not-exist/messages")
     assert resp.status_code == 404
 
 
-async def test_get_messages_requires_auth(client: httpx.AsyncClient) -> None:
-    session_id = (await client.post("/api/sessions", json={}, headers=_AUTH)).json()["id"]
-    resp = await client.get(f"/api/sessions/{session_id}/messages")
-    assert resp.status_code == 401

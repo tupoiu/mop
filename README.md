@@ -48,7 +48,6 @@ cp .env.example .env
 Edit `.env` and set at minimum:
 
 ```
-APP_AUTH_TOKEN=<generate with: python -c "import secrets; print(secrets.token_urlsafe(32))">
 ANTHROPIC_API_KEY=<your Anthropic API key>
 ```
 
@@ -69,13 +68,10 @@ uv run poe dev
 
 The app is now available at <http://127.0.0.1:8000>.
 
-Every API request must include the bearer token:
-
-```
-Authorization: Bearer <APP_AUTH_TOKEN>
-```
-
-The web UI sends this automatically once you enter the token in the settings panel.
+The app itself does not authenticate requests — `/api/*` is open to whatever can reach
+the port. Access control is the reverse proxy's job (see
+[Access Control](#access-control--lock-down)); bind to localhost or keep the port
+firewalled when running it directly.
 
 ### 4. Development helpers
 
@@ -106,7 +102,6 @@ In the Railway dashboard go to **Variables** and add:
 
 | Variable | Notes |
 |----------|-------|
-| `APP_AUTH_TOKEN` | Required. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ANTHROPIC_API_KEY` | Required. Your Anthropic API key. Never committed to the repo. |
 | `CONVERSATIONS_DB_PATH` | Set this **after** attaching a volume (see next step). |
 | `ANTHROPIC_MODEL` | Optional. Defaults to the SDK's built-in model. |
@@ -131,17 +126,32 @@ Railway will run `nixpacks build` automatically.
 
 ## Access Control / Lock-down
 
-### MVP posture (Railway deployment)
+### Current posture: the reverse proxy holds the gate
 
-In the current MVP, the application is reachable on its default Railway-provided URL
-(for example `https://your-app.up.railway.app`).
+**The app has no authentication of its own.** Every `/api/*` route is served to any
+request that reaches the process, so the process must never be directly reachable from
+the internet.
 
-**The bearer token (`APP_AUTH_TOKEN`) is the only access-control mechanism.**
-Every request to `/api/*` is rejected with `401 Unauthorized` unless the correct token is
-supplied in the `Authorization: Bearer` header. Keep the token secret and rotate it if it is
-ever exposed.
+The deployed setup puts Caddy in front of it (see the `Caddyfile` in the repo root),
+which applies HTTP basic auth to everything and reverse-proxies to the app on
+`APP_PORT`:
 
-Custom-domain setup and Cloudflare Access lock-down are deferred to a follow-up feature.
+```
+{$SITE_ADDRESS} {
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+	reverse_proxy localhost:{$APP_PORT:8000}
+}
+```
+
+Generate the password hash with `caddy hash-password` and set `SITE_ADDRESS`,
+`BASIC_AUTH_USER`, `BASIC_AUTH_HASH` and `APP_PORT` in the `.env` file that Caddy's
+systemd unit reads. Bind the app itself to localhost so the only route in is through
+Caddy.
+
+On Railway (no Caddy in front), the app is unprotected on its public URL — do not deploy
+it there as-is.
 
 For self-hosted deployments, consider using [Tailscale](https://tailscale.com/kb/1223/funnel/) to expose the server securely without opening firewall ports.
 
@@ -154,10 +164,13 @@ they are set in the Railway Variables panel.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `APP_AUTH_TOKEN` | Yes | — | Shared bearer token required on every `/api/*` request. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. |
 | `ANTHROPIC_API_KEY` | Yes | — | Anthropic API key. Server-side only; never sent to the browser. |
 | `CONVERSATIONS_DB_PATH` | No | `./conversations.db` | Path to the SQLite conversation store. Override to point at a mounted volume in hosted environments. |
 | `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
+| `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mop.example.com`. |
+| `BASIC_AUTH_USER` | Caddy only | — | Basic-auth username Caddy checks. |
+| `BASIC_AUTH_HASH` | Caddy only | — | Password hash from `caddy hash-password`. |
+| `APP_PORT` | Caddy only | `8000` | Port Caddy reverse-proxies to. |
 
 ---
 

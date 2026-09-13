@@ -15,7 +15,6 @@ import pytest
 @pytest.fixture(autouse=True)
 def _required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Provide minimal env vars so load_settings() succeeds during import."""
-    monkeypatch.setenv("APP_AUTH_TOKEN", "test-token-secret")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
     monkeypatch.setenv("CONVERSATIONS_DB_PATH", ":memory:")
 
@@ -93,7 +92,6 @@ async def test_app_state_settings(lifespan_app: httpx.AsyncClient) -> None:
     from app.main import app
 
     assert isinstance(app.state.settings, Settings)
-    assert app.state.settings.app_auth_token == "test-token-secret"
 
 
 # ---------------------------------------------------------------------------
