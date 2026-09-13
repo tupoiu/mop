@@ -1,6 +1,6 @@
 # Claude Agent Webapp
 
-A minimal, self-hosted web application that exposes a Claude AI agent with a streaming chat UI.
+A small web app that exposes an agent (e.g. Claude) with a streaming chat UI.
 The server runs on FastAPI, persists conversation history in SQLite, and integrates with the
 Claude Code CLI so tools can be added without touching the server itself.
 
