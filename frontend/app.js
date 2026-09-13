@@ -43,9 +43,28 @@ async function selectSession(sessionId) {
 
 // --- Conversation rendering ---
 
-function scrollToBottom() {
+// Auto-scroll only while the user is parked at the bottom; if they have
+// scrolled up to read, new content must not yank them back down.
+let stickToBottom = true;
+const STICK_THRESHOLD_PX = 8;
+
+function isAtBottom(conv) {
+  return conv.scrollHeight - conv.scrollTop - conv.clientHeight <= STICK_THRESHOLD_PX;
+}
+
+function watchConversationScroll() {
   const conv = document.getElementById("conversation");
+  if (!conv) return;
+  conv.addEventListener("scroll", () => {
+    stickToBottom = isAtBottom(conv);
+  });
+}
+
+function scrollToBottom({ force = false } = {}) {
+  const conv = document.getElementById("conversation");
+  if (!force && !stickToBottom) return;
   conv.scrollTop = conv.scrollHeight;
+  stickToBottom = true;
 }
 
 function appendUserBubble(text) {
@@ -54,7 +73,7 @@ function appendUserBubble(text) {
   div.className = "bubble user";
   div.textContent = text;
   conv.appendChild(div);
-  scrollToBottom();
+  scrollToBottom({ force: true });
 }
 
 function makeAssistantBubble() {
@@ -100,6 +119,7 @@ function renderHistory(messages) {
       );
     }
   }
+  scrollToBottom({ force: true });
 }
 
 // --- Ally summary panel (ephemeral; never persisted) ---
@@ -225,6 +245,7 @@ async function streamTurn(sessionId, userContent) {
 // --- Init ---
 
 async function init() {
+  watchConversationScroll();
   await loadSessions();
 
   document.getElementById("new-chat").addEventListener("click", async () => {
