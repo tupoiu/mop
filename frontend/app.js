@@ -33,12 +33,42 @@ async function loadSessions() {
 
 async function selectSession(sessionId) {
   activeSessionId = sessionId;
+  closeSidebar();
   document.querySelectorAll("#session-list li").forEach((li) => {
     li.classList.toggle("active", li.dataset.sessionId === sessionId);
   });
   resetAllyPanel();
   const { messages } = await api("GET", `/api/sessions/${sessionId}/messages`);
   renderHistory(messages);
+}
+
+// --- Sidebar drawer (mobile) ---
+
+function setSidebarOpen(open) {
+  const sidebar = document.getElementById("sidebar");
+  const toggle = document.getElementById("sidebar-toggle");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  sidebar.classList.toggle("open", open);
+  backdrop.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-label", open ? "Hide sessions" : "Show sessions");
+}
+
+function closeSidebar() {
+  setSidebarOpen(false);
+}
+
+function watchSidebarToggle() {
+  const toggle = document.getElementById("sidebar-toggle");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  toggle.addEventListener("click", () => {
+    const open = toggle.getAttribute("aria-expanded") === "true";
+    setSidebarOpen(!open);
+  });
+  backdrop.addEventListener("click", closeSidebar);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeSidebar();
+  });
 }
 
 // --- Conversation rendering ---
@@ -246,6 +276,7 @@ async function streamTurn(sessionId, userContent) {
 
 async function init() {
   watchConversationScroll();
+  watchSidebarToggle();
   await loadSessions();
 
   document.getElementById("new-chat").addEventListener("click", async () => {
@@ -254,6 +285,7 @@ async function init() {
     await loadSessions();
     document.getElementById("conversation").innerHTML = "";
     resetAllyPanel();
+    closeSidebar();
   });
 
   document.getElementById("composer-input").addEventListener("keydown", (e) => {

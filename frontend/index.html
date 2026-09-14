@@ -8,7 +8,10 @@
 </head>
 <body>
   <div id="app" class="layout">
-    <aside class="sidebar">
+    <button id="sidebar-toggle" class="sidebar-toggle" type="button"
+            aria-label="Show sessions" aria-controls="sidebar" aria-expanded="false">&#9776;</button>
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+    <aside id="sidebar" class="sidebar">
       <header class="sidebar-header">
         <h1>Sessions</h1>
         <button id="new-chat" type="button">New chat</button>
