@@ -13,6 +13,10 @@ def _clean_env(monkeypatch):
         "ANTHROPIC_MODEL",
         "ALLY_LATE_WINDOW",
         "ALLY_SUMMARY_MODEL",
+        "AGENT_BACKEND",
+        "OPENROUTER_API_KEY",
+        "OPENROUTER_MODEL",
+        "OPENROUTER_BASE_URL",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -80,3 +84,67 @@ def test_settings_is_frozen():
     )
     with pytest.raises(FrozenInstanceError):
         settings.anthropic_api_key = "c"  # type: ignore[misc]
+
+
+def test_default_backend_is_claude_code(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+
+    settings = load_settings()
+
+    assert settings.agent_backend == "claude_code"
+    assert settings.ally_summary_model == "claude-haiku-4-5-20251001"
+
+
+def test_openrouter_backend_defaults(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("AGENT_BACKEND", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+
+    settings = load_settings()
+
+    assert settings.agent_backend == "openrouter"
+    assert settings.openrouter_api_key == "or-key"
+    assert settings.openrouter_model == "anthropic/claude-sonnet-4.5"
+    assert settings.openrouter_base_url == "https://openrouter.ai/api/v1"
+    # The side-model follows the selected backend's model naming.
+    assert settings.ally_summary_model == "anthropic/claude-haiku-4.5"
+
+
+def test_openrouter_backend_overrides(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("AGENT_BACKEND", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    monkeypatch.setenv("OPENROUTER_MODEL", "openai/gpt-5")
+    monkeypatch.setenv("OPENROUTER_BASE_URL", "https://proxy.test/v1")
+
+    settings = load_settings()
+
+    assert settings.openrouter_model == "openai/gpt-5"
+    assert settings.openrouter_base_url == "https://proxy.test/v1"
+
+
+def test_openrouter_backend_without_its_key_raises(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("AGENT_BACKEND", "openrouter")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+
+    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
+        load_settings()
+
+
+def test_openrouter_backend_does_not_require_anthropic_key(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("AGENT_BACKEND", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+
+    assert load_settings().anthropic_api_key == ""
+
+
+def test_unknown_backend_raises(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    monkeypatch.setenv("AGENT_BACKEND", "gpt5000")
+
+    with pytest.raises(RuntimeError, match="AGENT_BACKEND"):
+        load_settings()

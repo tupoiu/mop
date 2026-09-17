@@ -16,7 +16,8 @@ from claude_agent_sdk import (
 )
 
 from app import db
-from app.agent import _build_options, stream_turn
+from app.agent import stream_turn
+from app.backends.claude_code import build_options
 from app.ally import AllyAnalysis
 from app.config import Settings
 from app.db import SessionRow
@@ -110,7 +111,7 @@ def _patch_query(
         for m in messages:
             yield m
 
-    monkeypatch.setattr("app.agent.query", fake_query)
+    monkeypatch.setattr("app.backends.claude_code.query", fake_query)
 
 
 # ----- options -----
@@ -120,28 +121,28 @@ def test_build_options_includes_mcp_server_and_allowed_tools() -> None:
     from app.tools import discover_tools
 
     registry = discover_tools()
-    options = _build_options(_settings(), sdk_session_id=None)
+    options = build_options(_settings(), sdk_session_id=None)
     assert options.mcp_servers == {"local": registry.mcp_server}
     assert options.allowed_tools == [*registry.allowed_tools, "WebSearch"]
 
 
 def test_build_options_omits_resume_when_session_id_is_none() -> None:
-    options = _build_options(_settings(), sdk_session_id=None)
+    options = build_options(_settings(), sdk_session_id=None)
     assert options.resume is None
 
 
 def test_build_options_passes_resume_when_session_id_is_set() -> None:
-    options = _build_options(_settings(), sdk_session_id="sdk-abc")
+    options = build_options(_settings(), sdk_session_id="sdk-abc")
     assert options.resume == "sdk-abc"
 
 
 def test_build_options_omits_model_when_none() -> None:
-    options = _build_options(_settings(model=None), sdk_session_id=None)
+    options = build_options(_settings(model=None), sdk_session_id=None)
     assert options.model is None
 
 
 def test_build_options_passes_model_when_set() -> None:
-    options = _build_options(_settings(model="claude-sonnet-4-6"), sdk_session_id=None)
+    options = build_options(_settings(model="claude-sonnet-4-6"), sdk_session_id=None)
     assert options.model == "claude-sonnet-4-6"
 
 
@@ -243,7 +244,7 @@ async def test_error_mid_stream_yields_error_event_and_no_done(
         yield _assistant(TextBlock(text="hello"))
         raise RuntimeError("kaboom")
 
-    monkeypatch.setattr("app.agent.query", fake_query)
+    monkeypatch.setattr("app.backends.claude_code.query", fake_query)
 
     events = [ev async for ev in stream_turn(_settings(), db_path, session, "hi")]
 

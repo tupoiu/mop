@@ -1,3 +1,5 @@
+import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -7,6 +9,8 @@ from pathlib import Path
 from typing import Literal
 
 import aiosqlite
+
+logger = logging.getLogger(__name__)
 
 Role = Literal["user", "assistant"]
 Kind = Literal["text", "tool_call", "tool_result", "error"]
@@ -205,3 +209,20 @@ async def list_messages(path: Path, session_id: str) -> list[MessageRow]:
         )
         for r in rows
     ]
+
+
+def message_text(message: MessageRow) -> str:
+    """Extract the ``text`` field from a row's ``content_json`` payload.
+
+    Returns an empty string when the payload is malformed or lacks a text field.
+    """
+    try:
+        payload = json.loads(message.content_json)
+    except (json.JSONDecodeError, TypeError):
+        logger.error("message %s: content_json is not valid JSON", message.ord)
+        return ""
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str):
+        logger.error("message %s: content_json has no string 'text' key", message.ord)
+        return ""
+    return text

@@ -1,0 +1,214 @@
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from app import backends, db
+from app.agent import stream_turn
+from app.ally import AllyAnalysis
+from app.backends.base import AssistantText, Completed, Delta
+from app.backends.openrouter import OpenRouterBackend, build_messages
+from app.config import Settings
+from app.db import MessageRow
+
+
+def _settings(backend: str = "openrouter", **overrides: Any) -> Settings:
+    base: dict[str, Any] = {
+        "anthropic_api_key": "k",
+        "conversations_db_path": Path("/dev/null"),
+        "anthropic_model": None,
+        "agent_backend": backend,
+        "openrouter_api_key": "or-key",
+        "openrouter_base_url": "https://openrouter.test/api/v1",
+    }
+    return Settings(**{**base, **overrides})
+
+
+def _msg(role: str, text: str, ord_: int = 1, kind: str = "text") -> MessageRow:
+    return MessageRow(
+        ord=ord_,
+        session_id="s",
+        role=role,
+        kind=kind,
+        content_json=json.dumps({"text": text}),
+        created_at="now",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _stub_analyze(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
+        return AllyAnalysis(topic="Test topic", classification="Other")
+
+    monkeypatch.setattr("app.ally.analyze", fake_analyze)
+
+
+@pytest.fixture
+async def db_path(tmp_path: Path) -> Path:
+    path = tmp_path / "test.db"
+    await db.init_db(path)
+    return path
+
+
+# ----- selection -----
+
+
+def test_get_backend_resolves_both_names() -> None:
+    assert backends.get_backend(_settings("claude_code")).name == "claude_code"
+    assert backends.get_backend(_settings("openrouter")).name == "openrouter"
+
+
+def test_get_backend_rejects_unknown_name() -> None:
+    with pytest.raises(ValueError, match="unknown AGENT_BACKEND"):
+        backends.get_backend(_settings("gpt5000"))
+
+
+# ----- history replay -----
+
+
+def test_build_messages_replays_transcript_without_duplicating_prompt() -> None:
+    history = [_msg("user", "first", 1), _msg("assistant", "reply", 2), _msg("user", "hi", 3)]
+    assert build_messages(history, "hi") == [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "reply"},
+        {"role": "user", "content": "hi"},
+    ]
+
+
+def test_build_messages_appends_prompt_when_history_lacks_it() -> None:
+    assert build_messages([_msg("assistant", "reply", 1)], "hi") == [
+        {"role": "assistant", "content": "reply"},
+        {"role": "user", "content": "hi"},
+    ]
+
+
+def test_build_messages_drops_tool_and_blank_rows() -> None:
+    history = [_msg("assistant", "call", 1, kind="tool_call"), _msg("user", "   ", 2)]
+    assert build_messages(history, "hi") == [{"role": "user", "content": "hi"}]
+
+
+# ----- streaming -----
+
+
+def _sse(*payloads: dict[str, Any]) -> bytes:
+    lines = [f"data: {json.dumps(p)}\n\n" for p in payloads]
+    return ("".join(lines) + "data: [DONE]\n\n").encode()
+
+
+def _mock_transport(monkeypatch: pytest.MonkeyPatch, handler: Any) -> list[httpx.Request]:
+    seen: list[httpx.Request] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    original = httpx.AsyncClient.__init__
+
+    def patched(self: httpx.AsyncClient, *args: Any, **kwargs: Any) -> None:
+        kwargs["transport"] = httpx.MockTransport(_handler)
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", patched)
+    return seen
+
+
+async def test_stream_yields_deltas_then_assistant_text_and_completed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = _sse(
+        {"id": "gen-1", "choices": [{"delta": {"content": "Hel"}}]},
+        {"id": "gen-1", "choices": [{"delta": {"content": "lo"}}]},
+        {"id": "gen-1", "choices": [{"delta": {}}], "usage": {"total_tokens": 7}},
+    )
+    seen = _mock_transport(monkeypatch, lambda r: httpx.Response(200, content=body))
+
+    events = [
+        ev
+        async for ev in OpenRouterBackend().stream(
+            _settings(), prompt="hi", history=[], resume_id=None
+        )
+    ]
+
+    assert events == [
+        Delta(text="Hel"),
+        Delta(text="lo"),
+        AssistantText(text="Hello"),
+        Completed(session_id="gen-1", usage={"total_tokens": 7}, is_error=False),
+    ]
+    request = seen[0]
+    assert str(request.url) == "https://openrouter.test/api/v1/chat/completions"
+    assert request.headers["Authorization"] == "Bearer or-key"
+    assert json.loads(request.content)["stream"] is True
+
+
+async def test_stream_skips_unparseable_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = (
+        b": keepalive\n\n"
+        b"data: not json\n\n"
+        b'data: {"choices":[{"delta":{"content":"x"}}]}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    _mock_transport(monkeypatch, lambda r: httpx.Response(200, content=body))
+
+    events = [
+        ev
+        async for ev in OpenRouterBackend().stream(
+            _settings(), prompt="hi", history=[], resume_id=None
+        )
+    ]
+    assert events[0] == Delta(text="x")
+
+
+async def test_stream_raises_on_http_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    _mock_transport(monkeypatch, lambda r: httpx.Response(401, content=b"no key"))
+
+    with pytest.raises(RuntimeError, match="OpenRouter returned 401"):
+        async for _ in OpenRouterBackend().stream(
+            _settings(), prompt="hi", history=[], resume_id=None
+        ):
+            pass
+
+
+async def test_complete_returns_message_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = {"choices": [{"message": {"content": "topic"}}]}
+    _mock_transport(monkeypatch, lambda r: httpx.Response(200, json=payload))
+
+    text = await OpenRouterBackend().complete(_settings(), prompt="p", model="m")
+    assert text == "topic"
+
+
+# ----- integration through stream_turn -----
+
+
+async def test_stream_turn_over_openrouter_emits_same_event_contract(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+
+    async def fake_stream(
+        self: Any, settings: Any, *, prompt: str, history: Any, resume_id: str | None
+    ) -> AsyncIterator[Any]:
+        yield Delta(text="Hel")
+        yield Delta(text="lo")
+        yield AssistantText(text="Hello")
+        yield Completed(session_id="gen-9", usage={"total_tokens": 3})
+
+    monkeypatch.setattr(OpenRouterBackend, "stream", fake_stream)
+
+    events = [ev async for ev in stream_turn(_settings(), db_path, session, "hi")]
+
+    assert [type(e).__name__ for e in events] == [
+        "AllyMetricsEvent",
+        "TextEvent",
+        "TextEvent",
+        "AllySummaryEvent",
+        "DoneEvent",
+    ]
+    assert events[-1].session_id == "gen-9"  # type: ignore[attr-defined]
+
+    rows = await db.list_messages(db_path, session.id)
+    assert [r.kind for r in rows] == ["text"]
+    assert json.loads(rows[0].content_json) == {"text": "Hello"}

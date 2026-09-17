@@ -234,7 +234,7 @@ def _patch_query(
         for m in messages:
             yield m
 
-    monkeypatch.setattr("app.ally.query", fake_query)
+    monkeypatch.setattr("app.backends.claude_code.query", fake_query)
 
 
 async def test_analyze_valid_json(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,7 +321,7 @@ async def test_analyze_query_raises_falls_back(monkeypatch: pytest.MonkeyPatch) 
         raise RuntimeError("network down")
         yield  # pragma: no cover
 
-    monkeypatch.setattr("app.ally.query", boom)
+    monkeypatch.setattr("app.backends.claude_code.query", boom)
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
     assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Other")
 

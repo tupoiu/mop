@@ -1,17 +1,18 @@
 # Claude Agent Webapp
 
 A small web app that exposes an agent (e.g. Claude) with a streaming chat UI.
-The server runs on FastAPI, persists conversation history in SQLite, and integrates with the
-Claude Code CLI so tools can be added without touching the server itself.
+The server runs on FastAPI, persists conversation history in SQLite, and talks to a model
+through a pluggable **backend**: the Claude Code CLI (tools included) or OpenRouter.
 
 ---
 
 ## Table of Contents
 
 1. [Local Run](#local-run)
-2. [Access Control / Lock-down](#access-control--lock-down)
-3. [Environment Variables](#environment-variables)
-4. [How to Add a New Tool](#how-to-add-a-new-tool)
+2. [Backends](#backends)
+3. [Access Control / Lock-down](#access-control--lock-down)
+4. [Environment Variables](#environment-variables)
+5. [How to Add a New Tool](#how-to-add-a-new-tool)
 
 ---
 
@@ -44,7 +45,8 @@ Copy the example env file and fill in the required values:
 cp .env.example .env
 ```
 
-Edit `.env` and set at minimum:
+Edit `.env` and set at minimum the credential for the backend you are running
+(see [Backends](#backends)):
 
 ```
 ANTHROPIC_API_KEY=<your Anthropic API key>
@@ -75,6 +77,34 @@ firewalled when running it directly.
 ### 4. Development helpers
 
 Run `poe --help` to see all available commands.
+
+---
+
+## Backends
+
+`AGENT_BACKEND` picks the model backend at startup. Both speak the same SSE event
+contract, so the frontend is identical either way.
+
+| Backend | Tools | Session state | Credential |
+|---------|-------|---------------|------------|
+| `claude_code` (default) | Local MCP tools + `WebSearch` | Resumed by the CLI via `sdk_session_id` | `ANTHROPIC_API_KEY` |
+| `openrouter` | **None — text only** | Stateless; the stored transcript is replayed each turn | `OPENROUTER_API_KEY` |
+
+To run against OpenRouter:
+
+```
+AGENT_BACKEND=openrouter
+OPENROUTER_API_KEY=<your OpenRouter key>
+OPENROUTER_MODEL=anthropic/claude-sonnet-4.5
+```
+
+Only the selected backend's credential is required — `ANTHROPIC_API_KEY` can be unset when
+running `openrouter`, and vice versa. The ally summary panel's side-model call goes through
+the same backend, so `ALLY_SUMMARY_MODEL` defaults per backend
+(`claude-haiku-4-5-20251001` / `anthropic/claude-haiku-4.5`).
+
+Tool support for OpenRouter is a planned follow-up; see
+`specs/pluggable-backends/spec.md`. Backend code lives in `app/backends/`.
 
 ---
 
@@ -114,9 +144,13 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `ANTHROPIC_API_KEY` | Yes | — | Anthropic API key. Server-side only; never sent to the browser. |
+| `AGENT_BACKEND` | No | `claude_code` | Model backend: `claude_code` or `openrouter`. |
+| `ANTHROPIC_API_KEY` | `claude_code` only | — | Anthropic API key. Server-side only; never sent to the browser. |
+| `OPENROUTER_API_KEY` | `openrouter` only | — | OpenRouter API key. Server-side only. |
+| `OPENROUTER_MODEL` | No | `anthropic/claude-sonnet-4.5` | OpenRouter model slug. |
+| `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` | OpenRouter API base URL. |
 | `CONVERSATIONS_DB_PATH` | No | `./conversations.db` | Path to the SQLite conversation store. Override to point at a mounted volume in hosted environments. |
-| `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
+| `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier, `claude_code` backend only. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
 | `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mop.example.com`. |
 | `BASIC_AUTH_USER` | Caddy only | — | Basic-auth username Caddy checks. |
 | `BASIC_AUTH_HASH` | Caddy only | — | Password hash from `caddy hash-password`. |
@@ -149,7 +183,8 @@ TOOLS: list[SdkMcpTool[Any]] = [greet]
 ```
 
 That's all. The next time the server starts, `greet` will appear in the tool list available
-to the Claude agent.
+to the Claude agent. (Tools are offered by the `claude_code` backend only; the `openrouter`
+backend is text-only.)
 
 **Key points:**
 

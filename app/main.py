@@ -192,8 +192,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     settings: Settings = load_settings()
     logger.info(
-        "Settings loaded (model=%s, db=%s)",
-        settings.anthropic_model,
+        "Settings loaded (backend=%s, model=%s, db=%s)",
+        settings.agent_backend,
+        settings.openrouter_model
+        if settings.agent_backend == "openrouter"
+        else settings.anthropic_model,
         settings.conversations_db_path,
     )
 
@@ -201,11 +204,18 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Database initialised at %s", settings.conversations_db_path)
 
     registry = tools.discover_tools()
-    logger.info(
-        "Tool discovery complete: %d tool(s) registered — %s",
-        len(registry.allowed_tools),
-        list(registry.allowed_tools),
-    )
+    if settings.agent_backend == "openrouter":
+        # Text-only backend: tools are discovered but never offered.
+        logger.info(
+            "Backend 'openrouter' is text-only; %d tool(s) not offered",
+            len(registry.allowed_tools),
+        )
+    else:
+        logger.info(
+            "Tool discovery complete: %d tool(s) registered — %s",
+            len(registry.allowed_tools),
+            list(registry.allowed_tools),
+        )
 
     app.state.settings = settings
     session_locks: dict[str, asyncio.Lock] = {}

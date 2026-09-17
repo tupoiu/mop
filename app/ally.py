@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from zoneinfo import ZoneInfo
 
-from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, TextBlock, query
-
+from app import db
+from app.backends import get_backend
 from app.config import Settings
 from app.db import MessageRow
 from app.events import AllyMetricsEvent, AllySummaryEvent
@@ -63,21 +63,6 @@ class LateWindow:
     end: time  # UK local
 
 
-def _message_text(message: MessageRow) -> str:
-    """Extract the ``text`` field from a row's ``content_json`` payload.
-
-    Returns an empty string when the payload is malformed or lacks a text field.
-    """
-    try:
-        payload = json.loads(message.content_json)
-    except (json.JSONDecodeError, TypeError):
-        return ""
-    if not isinstance(payload, dict):
-        return ""
-    text = payload.get("text", "")
-    return text if isinstance(text, str) else ""
-
-
 def compute_metrics(messages: list[MessageRow]) -> AllyMetrics:
     """Compute word/message metrics over ``kind == "text"`` user/assistant rows.
 
@@ -91,7 +76,7 @@ def compute_metrics(messages: list[MessageRow]) -> AllyMetrics:
         if message.kind != "text":
             continue
         message_count += 1
-        word_count = len(_message_text(message).split())
+        word_count = len(db.message_text(message).split())
         if message.role == "assistant":
             agent_words += word_count
         elif message.role == "user":
@@ -185,7 +170,7 @@ def _build_transcript(messages: list[MessageRow]) -> str:
     recent = text_rows[-_TRANSCRIPT_MESSAGE_CAP:]
     lines: list[str] = []
     for message in recent:
-        text = _message_text(message).strip()
+        text = db.message_text(message).strip()
         if not text:
             continue
         lines.append(f"{message.role}: {text}")
@@ -236,14 +221,9 @@ async def analyze(settings: Settings, messages: list[MessageRow]) -> AllyAnalysi
     try:
         transcript = _build_transcript(messages)
         prompt = f"{transcript}\n\n{_ANALYZE_INSTRUCTION}"
-        options = ClaudeAgentOptions(model=settings.ally_summary_model)
-        chunks: list[str] = []
-        async for message in query(prompt=prompt, options=options):
-            if isinstance(message, AssistantMessage):
-                for block in message.content:
-                    if isinstance(block, TextBlock):
-                        chunks.append(block.text)
-        return _coerce_analysis("".join(chunks))
+        backend = get_backend(settings)
+        text = await backend.complete(settings, prompt=prompt, model=settings.ally_summary_model)
+        return _coerce_analysis(text)
     except Exception:
         logger.warning("ally side-model analysis failed; using placeholder", exc_info=True)
         return AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Other")

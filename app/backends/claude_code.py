@@ -1,0 +1,112 @@
+"""Claude Code CLI backend, via the Claude agent SDK.
+
+Keeps conversation state provider-side: turns resume by ``sdk_session_id``,
+so the stored transcript is not replayed.
+"""
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ResultMessage,
+    StreamEvent,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+    query,
+)
+
+from app import tools
+from app.backends.base import (
+    AssistantText,
+    BackendEvent,
+    Completed,
+    Delta,
+    ToolCall,
+    ToolResult,
+)
+from app.config import Settings
+from app.db import MessageRow
+
+
+def build_options(settings: Settings, sdk_session_id: str | None) -> ClaudeAgentOptions:
+    registry = tools.discover_tools()
+    return ClaudeAgentOptions(
+        mcp_servers={"local": registry.mcp_server},
+        # Web search is enabled by default via the SDK's built-in WebSearch tool.
+        allowed_tools=[*registry.allowed_tools, "WebSearch"],
+        resume=sdk_session_id,
+        model=settings.anthropic_model,
+        include_partial_messages=True,
+    )
+
+
+def _format_tool_result(content: str | list[dict[str, Any]] | None) -> str:
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    parts: list[str] = []
+    for item in content:
+        if isinstance(item, dict) and item.get("type") == "text":
+            text = item.get("text", "")
+            if isinstance(text, str):
+                parts.append(text)
+    return "\n".join(parts)
+
+
+class ClaudeCodeBackend:
+    name = "claude_code"
+
+    async def stream(
+        self,
+        settings: Settings,
+        *,
+        prompt: str,
+        history: list[MessageRow],
+        resume_id: str | None,
+    ) -> AsyncIterator[BackendEvent]:
+        options = build_options(settings, resume_id)
+        async for message in query(prompt=prompt, options=options):
+            if isinstance(message, StreamEvent):
+                raw = message.event
+                if (
+                    raw.get("type") == "content_block_delta"
+                    and raw.get("delta", {}).get("type") == "text_delta"
+                ):
+                    yield Delta(text=raw["delta"]["text"])
+            elif isinstance(message, AssistantMessage):
+                for block in message.content:
+                    if isinstance(block, TextBlock):
+                        yield AssistantText(text=block.text)
+                    elif isinstance(block, ToolUseBlock):
+                        yield ToolCall(id=block.id, name=block.name, input=block.input)
+            elif isinstance(message, UserMessage):
+                content = message.content
+                if isinstance(content, list):
+                    for block in content:
+                        if isinstance(block, ToolResultBlock):
+                            yield ToolResult(
+                                tool_use_id=block.tool_use_id,
+                                output=_format_tool_result(block.content),
+                                is_error=bool(block.is_error),
+                            )
+            elif isinstance(message, ResultMessage):
+                yield Completed(
+                    session_id=message.session_id,
+                    usage=message.usage or {},
+                    is_error=message.is_error,
+                )
+                return
+
+    async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
+        chunks: list[str] = []
+        async for message in query(prompt=prompt, options=ClaudeAgentOptions(model=model)):
+            if isinstance(message, AssistantMessage):
+                for block in message.content:
+                    if isinstance(block, TextBlock):
+                        chunks.append(block.text)
+        return "".join(chunks)

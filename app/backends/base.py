@@ -1,0 +1,79 @@
+"""Normalised vocabulary every model backend speaks.
+
+A backend owns provider specifics only. Persistence, ally events and session
+bookkeeping stay in ``app.agent``, which consumes these events.
+"""
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any, Protocol, runtime_checkable
+
+from app.config import Settings
+from app.db import MessageRow
+
+
+@dataclass(frozen=True)
+class Delta:
+    """A streamed text fragment. Not persisted on its own."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class AssistantText:
+    """A complete assistant text block, to be persisted."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    input: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    tool_use_id: str
+    output: str
+    is_error: bool
+
+
+@dataclass(frozen=True)
+class Completed:
+    """End of turn."""
+
+    session_id: str
+    usage: dict[str, Any] = field(default_factory=dict)
+    is_error: bool = False
+
+
+BackendEvent = Delta | AssistantText | ToolCall | ToolResult | Completed
+
+
+@runtime_checkable
+class Backend(Protocol):
+    """A model provider the app can run a turn against."""
+
+    name: str
+
+    def stream(
+        self,
+        settings: Settings,
+        *,
+        prompt: str,
+        history: list[MessageRow],
+        resume_id: str | None,
+    ) -> AsyncIterator[BackendEvent]:
+        """Stream one assistant turn.
+
+        ``resume_id`` is the provider-side session id for backends that keep
+        conversation state; stateless backends replay ``history`` instead.
+        ``history`` includes the just-sent user message.
+        """
+        ...
+
+    async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
+        """Single non-streaming completion. Used by the ally side-model."""
+        ...
