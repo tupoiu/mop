@@ -12,6 +12,9 @@ import aiosqlite
 
 logger = logging.getLogger(__name__)
 
+# Cap what a malformed payload can put in the logs.
+_LOG_PREFIX_LEN = 200
+
 Role = Literal["user", "assistant"]
 Kind = Literal["text", "tool_call", "tool_result", "error"]
 
@@ -216,13 +219,16 @@ def message_text(message: MessageRow) -> str:
 
     Returns an empty string when the payload is malformed or lacks a text field.
     """
+    prefix = message.content_json[:_LOG_PREFIX_LEN]
     try:
         payload = json.loads(message.content_json)
     except (json.JSONDecodeError, TypeError):
-        logger.error("message %s: content_json is not valid JSON", message.ord)
+        logger.error("message %s: content_json is not valid JSON: %r", message.ord, prefix)
         return ""
     text = payload.get("text") if isinstance(payload, dict) else None
     if not isinstance(text, str):
-        logger.error("message %s: content_json has no string 'text' key", message.ord)
+        logger.error(
+            "message %s: content_json has no string 'text' key: %r", message.ord, prefix
+        )
         return ""
     return text
