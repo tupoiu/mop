@@ -212,3 +212,12 @@ async def test_stream_turn_over_openrouter_emits_same_event_contract(
     rows = await db.list_messages(db_path, session.id)
     assert [r.kind for r in rows] == ["text"]
     assert json.loads(rows[0].content_json) == {"text": "Hello"}
+
+
+def test_get_model_reports_configured_model() -> None:
+    assert backends.OpenRouterBackend().get_model(_settings(openrouter_model="x/y")) == "x/y"
+    claude = backends.ClaudeCodeBackend()
+    assert claude.get_model(_settings("claude_code", anthropic_model="claude-opus-5")) == (
+        "claude-opus-5"
+    )
+    assert claude.get_model(_settings("claude_code")) == "CLI default"

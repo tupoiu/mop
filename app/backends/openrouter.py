@@ -62,6 +62,9 @@ def _parse_sse_line(line: str) -> dict[str, Any] | None:
 class OpenRouterBackend:
     name = "openrouter"
 
+    def get_model(self, settings: Settings) -> str:
+        return settings.openrouter_model
+
     def _headers(self, settings: Settings) -> dict[str, str]:
         return {
             "Authorization": f"Bearer {settings.openrouter_api_key}",

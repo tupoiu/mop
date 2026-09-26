@@ -4,6 +4,7 @@
   --border: #333;
   --text: #e8e8e8;
   --muted: #888;
+  --faint: #5e5e5e;
   --accent: #4a9eff;
   --user-bubble: #2d3a4f;
   --assistant-bubble: #2a2a2a;
@@ -294,4 +295,25 @@ button:hover { filter: brightness(1.1); }
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none; }
+}
+
+/* Model statusline: deliberately low-contrast, informational only. */
+.model-line {
+  font-size: 11px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-model-line {
+  padding: 0 12px 8px;
+  background: var(--panel);
+  text-align: right;
+}
+
+.ally-panel-header .model-line {
+  flex: 1;
+  text-align: right;
+  margin-left: 8px;
 }

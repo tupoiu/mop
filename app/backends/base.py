@@ -77,3 +77,7 @@ class Backend(Protocol):
     async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
         """Single non-streaming completion. Used by the ally side-model."""
         ...
+
+    def get_model(self, settings: Settings) -> str:
+        """The model id this backend uses for a chat turn, for display."""
+        ...

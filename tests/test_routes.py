@@ -121,3 +121,13 @@ async def test_get_messages_returns_404_for_unknown_id(client: httpx.AsyncClient
     assert resp.status_code == 404
 
 
+
+
+async def test_get_model_reports_backend_and_models(client: httpx.AsyncClient) -> None:
+    resp = await client.get("/api/model")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["backend"] == "claude_code"
+    # ANTHROPIC_MODEL is unset in this fixture, so the SDK picks the model.
+    assert body["model"] == "CLI default"
+    assert body["ally_model"] == "claude-haiku-4-5-20251001"

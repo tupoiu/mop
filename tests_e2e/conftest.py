@@ -30,6 +30,12 @@ class _SessionRow(TypedDict):
     updated_at: str
 
 
+class _ModelRow(TypedDict):
+    backend: str
+    model: str
+    ally_model: str
+
+
 class _MessageRow(TypedDict):
     session_id: str
     role: str
@@ -74,6 +80,14 @@ def _build_stub_app() -> FastAPI:
             title=None,
             created_at="2026-01-01T00:00:00Z",
             updated_at="2026-01-01T00:00:00Z",
+        )
+
+    @app.get("/api/model")
+    async def get_model() -> _ModelRow:
+        return _ModelRow(
+            backend="claude_code",
+            model="claude-opus-5",
+            ally_model="claude-haiku-4-5-20251001",
         )
 
     @app.get("/api/sessions")

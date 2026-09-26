@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from typing_extensions import TypedDict
 
 from app import agent, tools
+from app.backends import get_backend
 from app.config import Settings, load_settings
 from app.db import (
     append_message,
@@ -48,6 +49,12 @@ class _SessionOut(TypedDict):
     title: str | None
     created_at: str
     updated_at: str
+
+
+class _ModelOut(TypedDict):
+    backend: str
+    model: str
+    ally_model: str
 
 
 class _MessageOut(TypedDict):
@@ -85,6 +92,16 @@ async def _create_session(request: Request, body: _CreateSessionBody | None = No
     row = await create_session(db, title=body.title if body else None)
     return _SessionOut(
         id=row.id, title=row.title, created_at=row.created_at, updated_at=row.updated_at
+    )
+
+
+@_api.get("/model")
+async def _get_model(request: Request) -> _ModelOut:
+    settings: Settings = request.app.state.settings
+    return _ModelOut(
+        backend=settings.agent_backend,
+        model=get_backend(settings).get_model(settings),
+        ally_model=settings.ally_summary_model,
     )
 
 

@@ -152,6 +152,21 @@ function renderHistory(messages) {
   scrollToBottom({ force: true });
 }
 
+// --- Model statusline ---
+
+async function loadModelLine() {
+  let info;
+  try {
+    info = await api("GET", "/api/model");
+  } catch {
+    return; // Statusline is informational; a failure leaves it blank.
+  }
+  const line = document.getElementById("model-line");
+  if (line) line.textContent = `${info.backend} \u00b7 ${info.model}`;
+  const ally = document.getElementById("ally-model");
+  if (ally) ally.textContent = info.ally_model;
+}
+
 // --- Ally summary panel (ephemeral; never persisted) ---
 
 function allyLengthString(data) {
@@ -278,6 +293,7 @@ async function init() {
   watchConversationScroll();
   watchSidebarToggle();
   await loadSessions();
+  await loadModelLine();
 
   document.getElementById("new-chat").addEventListener("click", async () => {
     const session = await api("POST", "/api/sessions", {});

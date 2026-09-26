@@ -58,8 +58,15 @@ def _format_tool_result(content: str | list[dict[str, Any]] | None) -> str:
     return "\n".join(parts)
 
 
+# Shown when ANTHROPIC_MODEL is unset and the SDK picks the model itself.
+CLI_DEFAULT_MODEL = "CLI default"
+
+
 class ClaudeCodeBackend:
     name = "claude_code"
+
+    def get_model(self, settings: Settings) -> str:
+        return settings.anthropic_model or CLI_DEFAULT_MODEL
 
     async def stream(
         self,
