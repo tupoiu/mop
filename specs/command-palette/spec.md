@@ -26,6 +26,7 @@ Input starting with `/` searches chat titles instead of commands. Enter opens th
   - a title window is within a typo budget of the query (`/ai in` -> "AI if we stop now"). Budget: 0 under 4 chars, 1 from 4, 2 from 8.
 - Only the matched parts are coloured.
 - Order: exact first, then close. Each group is newest `updated_at` first.
+- Each result shows its last-modified time on the far right, in faint text and local time: `09:17` today, `yesterday`, `N days ago` up to 30 days, then `28 Aug`, with the year added for other years.
 - Untitled chats are excluded. A bare `/` lists every chat, untitled included, newest first.
 
 ## State

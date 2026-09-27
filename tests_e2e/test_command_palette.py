@@ -4,6 +4,7 @@ See specs/command-palette/spec.md.
 """
 
 import json
+import re
 
 from playwright.sync_api import Page, expect
 
@@ -92,7 +93,9 @@ def test_slash_hint_enters_chat_search_and_opens_chat(page: Page, stub_url: str)
     _open(page, stub_url)
     page.keyboard.press("Enter")  # First row is "/ Search chats…".
     expect(page.locator("#palette-input")).to_have_value("/")
-    expect(page.locator("#palette-list li")).to_have_text(["stub-ses"])
+    expect(page.locator("#palette-list .palette-label")).to_have_text(["stub-ses"])
+    # Stub date is 2026-01-01 UTC; local time may make it 31 Dec 2025.
+    expect(page.locator("#palette-list .palette-meta")).to_have_text([re.compile(r"^\d+ \w{3}")])
 
     page.keyboard.press("Enter")
     expect(page.locator("#palette")).to_be_hidden()

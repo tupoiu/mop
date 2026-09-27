@@ -370,8 +370,26 @@ button:hover { filter: brightness(1.1); }
 }
 
 .palette-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
   padding: 8px 14px;
   cursor: pointer;
+}
+
+.palette-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Last-modified time on chat search results. */
+.palette-meta {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--faint);
 }
 
 .palette-list li[aria-selected="true"] {

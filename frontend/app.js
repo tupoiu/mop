@@ -441,10 +441,29 @@ function byNewest(a, b) {
   return (b.session.updated_at || "").localeCompare(a.session.updated_at || "");
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Local time: "09:17" today, then "yesterday", "N days ago", then a date.
+function recency(iso, now = new Date()) {
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return "";
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((startOfDay(now) - startOfDay(then)) / DAY_MS);
+  if (days <= 0) {
+    return then.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  }
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days} days ago`;
+  const date = { day: "numeric", month: "short" };
+  if (then.getFullYear() !== now.getFullYear()) date.year = "numeric";
+  return then.toLocaleDateString("en-GB", date);
+}
+
 function chatItem(session, match) {
   return {
     label: () => session.title || session.id.slice(0, 8),
     match,
+    meta: recency(session.updated_at),
     run: () => selectSession(session.id),
   };
 }
@@ -471,7 +490,7 @@ function searchChats(query) {
 // Colour only the matched parts, so the title stays readable.
 function renderLabel(li, text, match) {
   if (!match) {
-    li.textContent = text;
+    li.append(text);
     return;
   }
   let pos = 0;
@@ -518,7 +537,16 @@ function renderPalette() {
     li.id = `palette-item-${i}`;
     li.setAttribute("role", "option");
     li.setAttribute("aria-selected", String(i === paletteIndex));
-    renderLabel(li, cmd.label(), cmd.match);
+    const label = document.createElement("span");
+    label.className = "palette-label";
+    renderLabel(label, cmd.label(), cmd.match);
+    li.append(label);
+    if (cmd.meta) {
+      const meta = document.createElement("span");
+      meta.className = "palette-meta";
+      meta.textContent = cmd.meta;
+      li.append(meta);
+    }
     li.addEventListener("mousemove", () => {
       if (paletteIndex === i) return;
       paletteIndex = i;
