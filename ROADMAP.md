@@ -68,6 +68,14 @@ We could in theory parallelise this across subagents.
 
 - **Add importlinter with acyclic-siblings and fix up dependency spaghetti** https://seddonym.me/2025/11/12/six-lines-of-code/
 
+### Coding agents
+
+- For bigger codebases, it's hard to orient yourself just based on the file tree. You don't know the significance of each part. If we provided a map to an architect which is responsible for designing refactors, it might choose more important refactors. (sidenote: how do consultants quickly orient themselves in new businesses?).
+  - Simplest version - which files have changed most often in the last 200 commits
+  - Which files does almost everything go through (call graph wise)
+  - If you did a sampling profiler profile and a flamegraph of the typical use of the program, which areas take the most time... (so which areas would have biggest total width in the flamegraph)
+  - Co-changing pieces (for hidden, non-obvious coupling) - files that keep changing in the same commits likely have a hidden coupling (maybe one that we could remove or make explicit in a refactor).
+  Inspiration: Adam Tornhill: Your Code as a Crime Scene
 
 ### Claude's entries
 
