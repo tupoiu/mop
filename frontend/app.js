@@ -464,7 +464,11 @@ function chatItem(session, match) {
     label: () => session.title || session.id.slice(0, 8),
     match,
     meta: recency(session.updated_at),
-    run: () => selectSession(session.id),
+    // Focus the composer, so the user can type in the chat they picked.
+    run: () => {
+      document.getElementById("composer-input").focus();
+      return selectSession(session.id);
+    },
   };
 }
 
