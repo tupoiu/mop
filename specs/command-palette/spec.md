@@ -8,12 +8,25 @@ A VSCode-style palette for quick actions. Opens with Ctrl+Shift+P.
 - The modal is a filter input over a command list.
 - Typing filters by case-insensitive substring. Up/Down move the highlight. Enter runs it. Escape or a backdrop click closes.
 - V1 commands:
+  - `/ Search chats…`: puts `/` in the input (chat search, below) and stays open.
   - New Chat
   - Toggle Web Search
   - Toggle Web Fetch
   - Toggle Offline: turns both off. If both are already off, it restores the defaults.
 - Toggle labels show the current state and the next one, e.g. `Toggle Web Search (on -> off)`.
 - The composer statusline shows web access: `web: search`, `web: search+fetch`, `web: fetch` or `offline`.
+
+## Chat search
+
+Input starting with `/` searches chat titles instead of commands. Enter opens the chat.
+
+- Exact (green): the title contains the query, case-insensitive.
+- Close (amber), otherwise:
+  - every query word starts a title word, in order, gaps allowed (`/ai in` -> "AI if we're in trouble"), or
+  - a title window is within a typo budget of the query (`/ai in` -> "AI if we stop now"). Budget: 0 under 4 chars, 1 from 4, 2 from 8.
+- Only the matched parts are coloured.
+- Order: exact first, then close. Each group is newest `updated_at` first.
+- Untitled chats are excluded. A bare `/` lists every chat, untitled included, newest first.
 
 ## State
 

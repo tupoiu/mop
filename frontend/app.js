@@ -1,4 +1,6 @@
 let activeSessionId = null;
+// Last /api/sessions result. The palette's chat search reads it.
+let sessionsCache = [];
 
 // Web tools for the next turn. In memory only: resets on reload.
 const DEFAULT_WEB = { search: true, fetch: false };
@@ -23,6 +25,7 @@ async function api(method, path, body) {
 
 async function loadSessions() {
   const { sessions } = await api("GET", "/api/sessions");
+  sessionsCache = sessions;
   const list = document.getElementById("session-list");
   list.innerHTML = "";
   for (const s of sessions) {
@@ -335,6 +338,15 @@ function setWeb(search, fetch) {
 
 // Labels are functions so toggles show the current state.
 const COMMANDS = [
+  {
+    label: () => "/ Search chats\u2026",
+    keepOpen: true,
+    run: () => {
+      document.getElementById("palette-input").value = "/";
+      paletteIndex = 0;
+      renderPalette();
+    },
+  },
   { label: () => "New Chat", run: newChat },
   {
     label: () => `Toggle Web Search (${onOff(webAccess.search)})`,
@@ -356,6 +368,124 @@ const COMMANDS = [
   },
 ];
 
+// --- Chat search (palette "/" mode) ---
+
+function editDistance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+// Typo budget. Short queries get none, or "ai" would match almost anything.
+function typoBudget(query) {
+  if (query.length >= 8) return 2;
+  if (query.length >= 4) return 1;
+  return 0;
+}
+
+// Each word starts at or after `from`, at the start of a title word.
+function wordStartIndex(title, word, from) {
+  for (let at = title.indexOf(word, from); at >= 0; at = title.indexOf(word, at + 1)) {
+    if (at === 0 || !/[\p{L}\p{N}]/u.test(title[at - 1])) return at;
+  }
+  return -1;
+}
+
+// Every query word starts a title word, in order, with gaps allowed.
+function wordsInOrder(title, query) {
+  const words = query.split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+  const ranges = [];
+  let from = 0;
+  for (const w of words) {
+    const at = wordStartIndex(title, w, from);
+    if (at < 0) return null;
+    ranges.push([at, at + w.length]);
+    from = at + w.length;
+  }
+  return ranges;
+}
+
+// The title window closest to the query, if within the typo budget.
+function fuzzyWindow(title, query) {
+  const k = typoBudget(query);
+  if (!k) return null;
+  let best = null;
+  for (let start = 0; start < title.length; start++) {
+    for (let len = query.length - k; len <= query.length + k; len++) {
+      if (len < 1 || start + len > title.length) continue;
+      const d = editDistance(title.slice(start, start + len), query);
+      if (d <= k && (!best || d < best.d)) best = { d, range: [start, start + len] };
+    }
+  }
+  return best && [best.range];
+}
+
+// Exact: the title contains the query. Close: words in order, or a near-typo.
+function matchTitle(title, query) {
+  const t = title.toLowerCase();
+  const at = t.indexOf(query);
+  if (at >= 0) return { kind: "exact", ranges: [[at, at + query.length]] };
+  const ranges = wordsInOrder(t, query) || fuzzyWindow(t, query);
+  return ranges && { kind: "close", ranges };
+}
+
+function byNewest(a, b) {
+  return (b.session.updated_at || "").localeCompare(a.session.updated_at || "");
+}
+
+function chatItem(session, match) {
+  return {
+    label: () => session.title || session.id.slice(0, 8),
+    match,
+    run: () => selectSession(session.id),
+  };
+}
+
+// Bare "/" lists every chat. Otherwise exact matches first, then close ones.
+function searchChats(query) {
+  if (!query) {
+    return sessionsCache
+      .map((session) => ({ session }))
+      .sort(byNewest)
+      .map(({ session }) => chatItem(session, null));
+  }
+  const hits = [];
+  for (const session of sessionsCache) {
+    if (!session.title) continue;
+    const match = matchTitle(session.title, query);
+    if (match) hits.push({ session, match });
+  }
+  const exact = hits.filter((h) => h.match.kind === "exact").sort(byNewest);
+  const close = hits.filter((h) => h.match.kind === "close").sort(byNewest);
+  return [...exact, ...close].map(({ session, match }) => chatItem(session, match));
+}
+
+// Colour only the matched parts, so the title stays readable.
+function renderLabel(li, text, match) {
+  if (!match) {
+    li.textContent = text;
+    return;
+  }
+  let pos = 0;
+  for (const [start, end] of match.ranges) {
+    li.append(text.slice(pos, start));
+    const mark = document.createElement("span");
+    mark.className = `match-${match.kind}`;
+    mark.textContent = text.slice(start, end);
+    li.append(mark);
+    pos = end;
+  }
+  li.append(text.slice(pos));
+}
+
 // --- Command palette ---
 
 let paletteMatches = [];
@@ -367,15 +497,19 @@ function isPaletteOpen() {
 }
 
 function renderPalette() {
-  const query = document.getElementById("palette-input").value.trim().toLowerCase();
-  paletteMatches = COMMANDS.filter((c) => c.label().toLowerCase().includes(query));
+  const raw = document.getElementById("palette-input").value.trimStart().toLowerCase();
+  const chatMode = raw.startsWith("/");
+  const query = chatMode ? raw.slice(1).trim() : raw.trim();
+  paletteMatches = chatMode
+    ? searchChats(query)
+    : COMMANDS.filter((c) => c.label().toLowerCase().includes(query));
   paletteIndex = Math.min(paletteIndex, Math.max(paletteMatches.length - 1, 0));
   const list = document.getElementById("palette-list");
   list.innerHTML = "";
   if (!paletteMatches.length) {
     const li = document.createElement("li");
     li.className = "palette-empty";
-    li.textContent = "No matching commands";
+    li.textContent = chatMode ? "No matching chats" : "No matching commands";
     list.appendChild(li);
     return;
   }
@@ -384,7 +518,7 @@ function renderPalette() {
     li.id = `palette-item-${i}`;
     li.setAttribute("role", "option");
     li.setAttribute("aria-selected", String(i === paletteIndex));
-    li.textContent = cmd.label();
+    renderLabel(li, cmd.label(), cmd.match);
     li.addEventListener("mousemove", () => {
       if (paletteIndex === i) return;
       paletteIndex = i;
@@ -417,7 +551,7 @@ function closePalette() {
 async function runPaletteCommand(i) {
   const cmd = paletteMatches[i];
   if (!cmd) return;
-  closePalette();
+  if (!cmd.keepOpen) closePalette();
   await cmd.run();
 }
 

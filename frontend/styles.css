@@ -9,6 +9,8 @@
   --user-bubble: #2d3a4f;
   --assistant-bubble: #2a2a2a;
   --tool-bg: #1f2a1f;
+  --match-exact: #5cc971;
+  --match-close: #e8a93c;
 }
 
 * { box-sizing: border-box; }
@@ -380,3 +382,6 @@ button:hover { filter: brightness(1.1); }
   color: var(--muted);
   cursor: default;
 }
+
+.match-exact { color: var(--match-exact); }
+.match-close { color: var(--match-close); }

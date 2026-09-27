@@ -18,7 +18,7 @@ def _open(page: Page, stub_url: str) -> None:
 def test_shortcut_opens_palette_with_focus_and_escape_closes(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     expect(page.locator("#palette-input")).to_be_focused()
-    expect(page.locator("#palette-list li")).to_have_count(4)
+    expect(page.locator("#palette-list li")).to_have_count(5)
 
     page.keyboard.press("Escape")
     expect(page.locator("#palette")).to_be_hidden()
@@ -37,7 +37,8 @@ def test_arrow_and_enter_run_highlighted_command(page: Page, stub_url: str) -> N
     _open(page, stub_url)
     expect(page.locator("#model-line")).to_contain_text("web: search")
 
-    # New Chat -> Toggle Web Search.
+    # Search chats -> New Chat -> Toggle Web Search.
+    page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
     expect(page.locator('#palette-list li[aria-selected="true"]')).to_contain_text("Web Search")
     page.keyboard.press("Enter")
@@ -85,3 +86,14 @@ def test_web_flags_are_sent_with_the_turn(page: Page, stub_url: str) -> None:
 
     body = json.loads(req.value.post_data or "{}")
     assert body == {"content": "hello", "web_search": True, "web_fetch": True}
+
+
+def test_slash_hint_enters_chat_search_and_opens_chat(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    page.keyboard.press("Enter")  # First row is "/ Search chats…".
+    expect(page.locator("#palette-input")).to_have_value("/")
+    expect(page.locator("#palette-list li")).to_have_text(["stub-ses"])
+
+    page.keyboard.press("Enter")
+    expect(page.locator("#palette")).to_be_hidden()
+    expect(page.locator("#session-list li.active")).to_have_count(1)
