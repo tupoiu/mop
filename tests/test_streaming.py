@@ -21,8 +21,8 @@ from typing import Any
 import httpx
 import pytest
 
+from app.backends.base import WebAccess
 from app.events import DoneEvent, ErrorEvent, TextEvent
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -51,7 +51,7 @@ def _parse_sse_lines(raw: bytes) -> list[dict[str, str]]:
 
 def _make_stream(*events: Any) -> Any:
     async def fake_stream_turn(
-        settings: Any, db_path: Any, session: Any, user_content: str
+        settings: Any, db_path: Any, session: Any, user_content: str, web: Any = None
     ) -> AsyncIterator[Any]:
         for ev in events:
             yield ev
@@ -265,7 +265,7 @@ async def test_send_message_returns_409_when_session_locked(
     unblock = asyncio.Event()
 
     async def slow_stream(
-        settings: Any, db_path: Any, session: Any, user_content: str
+        settings: Any, db_path: Any, session: Any, user_content: str, web: Any = None
     ) -> AsyncIterator[Any]:
         started.set()
         await unblock.wait()
@@ -297,3 +297,24 @@ async def test_send_message_returns_409_when_session_locked(
 async def _consume_stream(client: httpx.AsyncClient, url: str, body: dict[str, Any]) -> bytes:
     async with client.stream("POST", url, json=body) as resp:
         return await resp.aread()
+
+
+async def test_send_message_passes_web_flags_to_stream_turn(
+    client: httpx.AsyncClient,
+    session_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[WebAccess] = []
+
+    async def capture(
+        settings: Any, db_path: Any, session: Any, user_content: str, web: WebAccess
+    ) -> AsyncIterator[Any]:
+        seen.append(web)
+        yield DoneEvent(session_id="s", usage={}, is_error=False)
+
+    monkeypatch.setattr("app.agent.stream_turn", capture)
+    url = f"/api/sessions/{session_id}/messages"
+    await _consume_stream(client, url, {"content": "a"})
+    await _consume_stream(client, url, {"content": "b", "web_search": False, "web_fetch": True})
+
+    assert seen == [WebAccess(search=True, fetch=False), WebAccess(search=False, fetch=True)]

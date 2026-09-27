@@ -1,0 +1,87 @@
+"""Command palette: Ctrl+Shift+P, filtering, keyboard navigation, web toggles.
+
+See specs/command-palette/spec.md.
+"""
+
+import json
+
+from playwright.sync_api import Page, expect
+
+
+def _open(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
+    expect(page.locator("#model-line")).to_contain_text("claude-opus-5")
+    page.keyboard.press("Control+Shift+P")
+    expect(page.locator("#palette")).to_be_visible()
+
+
+def test_shortcut_opens_palette_with_focus_and_escape_closes(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    expect(page.locator("#palette-input")).to_be_focused()
+    expect(page.locator("#palette-list li")).to_have_count(4)
+
+    page.keyboard.press("Escape")
+    expect(page.locator("#palette")).to_be_hidden()
+
+
+def test_typing_filters_commands(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    page.locator("#palette-input").fill("fetch")
+    expect(page.locator("#palette-list li")).to_have_text(["Toggle Web Fetch (off -> on)"])
+
+    page.locator("#palette-input").fill("zzz")
+    expect(page.locator("#palette-list li")).to_have_text(["No matching commands"])
+
+
+def test_arrow_and_enter_run_highlighted_command(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    expect(page.locator("#model-line")).to_contain_text("web: search")
+
+    # New Chat -> Toggle Web Search.
+    page.keyboard.press("ArrowDown")
+    expect(page.locator('#palette-list li[aria-selected="true"]')).to_contain_text("Web Search")
+    page.keyboard.press("Enter")
+
+    expect(page.locator("#palette")).to_be_hidden()
+    expect(page.locator("#model-line")).to_contain_text("offline")
+
+
+def test_offline_toggle_round_trips_to_defaults(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    page.locator("#palette-input").fill("offline")
+    page.keyboard.press("Enter")
+    expect(page.locator("#model-line")).to_contain_text("offline")
+
+    page.keyboard.press("Control+Shift+P")
+    page.locator("#palette-input").fill("offline")
+    expect(page.locator("#palette-list li")).to_have_text(["Toggle Offline (on -> off)"])
+    page.keyboard.press("Enter")
+    expect(page.locator("#model-line")).to_contain_text("web: search")
+
+
+def test_new_chat_command_clears_conversation(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
+    page.locator("#session-list li").first.click()
+    page.locator("#composer-input").fill("hi")
+    page.locator("#composer-input").press("Enter")
+    expect(page.locator(".bubble.user")).to_have_count(1)
+
+    page.keyboard.press("Control+Shift+P")
+    page.locator("#palette-input").fill("new chat")
+    page.keyboard.press("Enter")
+    expect(page.locator(".bubble")).to_have_count(0)
+
+
+def test_web_flags_are_sent_with_the_turn(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    page.locator("#palette-input").fill("web fetch")
+    page.keyboard.press("Enter")
+    expect(page.locator("#model-line")).to_contain_text("web: search+fetch")
+
+    page.locator("#session-list li").first.click()
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/messages")) as req:
+        page.locator("#composer-input").fill("hello")
+        page.locator("#composer-input").press("Enter")
+
+    body = json.loads(req.value.post_data or "{}")
+    assert body == {"content": "hello", "web_search": True, "web_fetch": True}

@@ -11,7 +11,7 @@ from typing import Any, TypedDict
 
 import httpx
 
-from app.backends.base import AssistantText, BackendEvent, Completed, Delta
+from app.backends.base import DEFAULT_WEB, AssistantText, BackendEvent, Completed, Delta, WebAccess
 from app.config import Settings
 from app.db import MessageRow, message_text
 
@@ -78,7 +78,9 @@ class OpenRouterBackend:
         prompt: str,
         history: list[MessageRow],
         resume_id: str | None,
+        web: WebAccess = DEFAULT_WEB,
     ) -> AsyncIterator[BackendEvent]:
+        # Text only: web tools are not offered, so ``web`` is ignored.
         body = {
             "model": settings.openrouter_model,
             "messages": build_messages(history, prompt),

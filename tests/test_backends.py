@@ -189,7 +189,13 @@ async def test_stream_turn_over_openrouter_emits_same_event_contract(
     session = await db.create_session(db_path, title="t")
 
     async def fake_stream(
-        self: Any, settings: Any, *, prompt: str, history: Any, resume_id: str | None
+        self: Any,
+        settings: Any,
+        *,
+        prompt: str,
+        history: Any,
+        resume_id: str | None,
+        web: Any = None,
     ) -> AsyncIterator[Any]:
         yield Delta(text="Hel")
         yield Delta(text="lo")

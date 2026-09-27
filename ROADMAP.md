@@ -44,11 +44,7 @@ I think we want the process to look roughly like this:
 
 - **Random words** It's easy to get weirder and more creative results out of an AI by passing in a selection of random words. Add a button on the taskbar to add random words. Also, if it's been developed, add a command palette function for this.
 
-- **Command palette** Add a command palette which opens with "Ctrl + Shift + P" which when pressed opens up a palette like the VSCode one which has a list of commands. In the first version of this palette we should include:
-  - New Chat
-  - Toggle Web Search
-  - Toggle Web Fetch
-  - Toggle Offline (both Web Search and Web Fetch)
+- ~~**Command palette**~~: Done — Ctrl+Shift+P opens it with New Chat and the web search/fetch/offline toggles (`specs/command-palette/spec.md`). The Random words item can add its command here.
 
 - **Keybinds** Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
 

@@ -1,5 +1,9 @@
 let activeSessionId = null;
 
+// Web tools for the next turn. In memory only: resets on reload.
+const DEFAULT_WEB = { search: true, fetch: false };
+const webAccess = { ...DEFAULT_WEB };
+
 // --- API helpers ---
 
 async function api(method, path, body) {
@@ -154,15 +158,31 @@ function renderHistory(messages) {
 
 // --- Model statusline ---
 
+let modelText = "";
+
+function webLabel() {
+  const on = [];
+  if (webAccess.search) on.push("search");
+  if (webAccess.fetch) on.push("fetch");
+  return on.length ? `web: ${on.join("+")}` : "offline";
+}
+
+function renderModelLine() {
+  const line = document.getElementById("model-line");
+  if (!line) return;
+  line.textContent = [modelText, webLabel()].filter(Boolean).join(" \u00b7 ");
+}
+
 async function loadModelLine() {
+  renderModelLine();
   let info;
   try {
     info = await api("GET", "/api/model");
   } catch {
-    return; // Statusline is informational; a failure leaves it blank.
+    return; // Statusline is informational; a failure leaves the model part blank.
   }
-  const line = document.getElementById("model-line");
-  if (line) line.textContent = `${info.backend} \u00b7 ${info.model}`;
+  modelText = `${info.backend} \u00b7 ${info.model}`;
+  renderModelLine();
   const ally = document.getElementById("ally-model");
   if (ally) ally.textContent = info.ally_model;
 }
@@ -213,7 +233,11 @@ async function streamTurn(sessionId, userContent) {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content: userContent }),
+    body: JSON.stringify({
+      content: userContent,
+      web_search: webAccess.search,
+      web_fetch: webAccess.fetch,
+    }),
   });
 
   const assistantBubble = makeAssistantBubble();
@@ -287,22 +311,157 @@ async function streamTurn(sessionId, userContent) {
   }
 }
 
+// --- Commands ---
+
+async function newChat() {
+  const session = await api("POST", "/api/sessions", {});
+  activeSessionId = session.id;
+  await loadSessions();
+  document.getElementById("conversation").innerHTML = "";
+  resetAllyPanel();
+  closeSidebar();
+}
+
+// Shows the current state and what running the toggle changes it to.
+function onOff(flag) {
+  return flag ? "on -> off" : "off -> on";
+}
+
+function setWeb(search, fetch) {
+  webAccess.search = search;
+  webAccess.fetch = fetch;
+  renderModelLine();
+}
+
+// Labels are functions so toggles show the current state.
+const COMMANDS = [
+  { label: () => "New Chat", run: newChat },
+  {
+    label: () => `Toggle Web Search (${onOff(webAccess.search)})`,
+    run: () => setWeb(!webAccess.search, webAccess.fetch),
+  },
+  {
+    label: () => `Toggle Web Fetch (${onOff(webAccess.fetch)})`,
+    run: () => setWeb(webAccess.search, !webAccess.fetch),
+  },
+  {
+    label: () => {
+      const offline = !webAccess.search && !webAccess.fetch;
+      return `Toggle Offline (${onOff(offline)})`;
+    },
+    run: () => {
+      if (webAccess.search || webAccess.fetch) setWeb(false, false);
+      else setWeb(DEFAULT_WEB.search, DEFAULT_WEB.fetch);
+    },
+  },
+];
+
+// --- Command palette ---
+
+let paletteMatches = [];
+let paletteIndex = 0;
+let paletteReturnFocus = null;
+
+function isPaletteOpen() {
+  return !document.getElementById("palette").hidden;
+}
+
+function renderPalette() {
+  const query = document.getElementById("palette-input").value.trim().toLowerCase();
+  paletteMatches = COMMANDS.filter((c) => c.label().toLowerCase().includes(query));
+  paletteIndex = Math.min(paletteIndex, Math.max(paletteMatches.length - 1, 0));
+  const list = document.getElementById("palette-list");
+  list.innerHTML = "";
+  if (!paletteMatches.length) {
+    const li = document.createElement("li");
+    li.className = "palette-empty";
+    li.textContent = "No matching commands";
+    list.appendChild(li);
+    return;
+  }
+  paletteMatches.forEach((cmd, i) => {
+    const li = document.createElement("li");
+    li.id = `palette-item-${i}`;
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", String(i === paletteIndex));
+    li.textContent = cmd.label();
+    li.addEventListener("mousemove", () => {
+      if (paletteIndex === i) return;
+      paletteIndex = i;
+      renderPalette();
+    });
+    li.addEventListener("click", () => runPaletteCommand(i));
+    list.appendChild(li);
+  });
+  const input = document.getElementById("palette-input");
+  input.setAttribute("aria-activedescendant", `palette-item-${paletteIndex}`);
+  document.getElementById(`palette-item-${paletteIndex}`).scrollIntoView({ block: "nearest" });
+}
+
+function openPalette() {
+  paletteReturnFocus = document.activeElement;
+  const input = document.getElementById("palette-input");
+  input.value = "";
+  paletteIndex = 0;
+  document.getElementById("palette").hidden = false;
+  renderPalette();
+  input.focus();
+}
+
+function closePalette() {
+  document.getElementById("palette").hidden = true;
+  if (paletteReturnFocus && paletteReturnFocus.focus) paletteReturnFocus.focus();
+  paletteReturnFocus = null;
+}
+
+async function runPaletteCommand(i) {
+  const cmd = paletteMatches[i];
+  if (!cmd) return;
+  closePalette();
+  await cmd.run();
+}
+
+function watchPalette() {
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyP") {
+      e.preventDefault();
+      if (isPaletteOpen()) closePalette();
+      else openPalette();
+    }
+  });
+  const input = document.getElementById("palette-input");
+  input.addEventListener("input", () => {
+    paletteIndex = 0;
+    renderPalette();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!paletteMatches.length) return;
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      paletteIndex = (paletteIndex + step + paletteMatches.length) % paletteMatches.length;
+      renderPalette();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      runPaletteCommand(paletteIndex);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closePalette();
+    }
+  });
+  document.getElementById("palette-backdrop").addEventListener("click", closePalette);
+}
+
 // --- Init ---
 
 async function init() {
   watchConversationScroll();
   watchSidebarToggle();
+  watchPalette();
   await loadSessions();
   await loadModelLine();
 
-  document.getElementById("new-chat").addEventListener("click", async () => {
-    const session = await api("POST", "/api/sessions", {});
-    activeSessionId = session.id;
-    await loadSessions();
-    document.getElementById("conversation").innerHTML = "";
-    resetAllyPanel();
-    closeSidebar();
-  });
+  document.getElementById("new-chat").addEventListener("click", newChat);
 
   document.getElementById("composer-input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {

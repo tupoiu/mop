@@ -49,6 +49,16 @@ class Completed:
     is_error: bool = False
 
 
+@dataclass(frozen=True)
+class WebAccess:
+    """Which built-in web tools a turn may use."""
+
+    search: bool = True
+    fetch: bool = False
+
+
+DEFAULT_WEB = WebAccess()
+
 BackendEvent = Delta | AssistantText | ToolCall | ToolResult | Completed
 
 
@@ -65,6 +75,7 @@ class Backend(Protocol):
         prompt: str,
         history: list[MessageRow],
         resume_id: str | None,
+        web: WebAccess = DEFAULT_WEB,
     ) -> AsyncIterator[BackendEvent]:
         """Stream one assistant turn.
 

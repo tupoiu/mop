@@ -17,8 +17,9 @@ from claude_agent_sdk import (
 
 from app import db
 from app.agent import stream_turn
-from app.backends.claude_code import build_options
 from app.ally import AllyAnalysis
+from app.backends.base import WebAccess
+from app.backends.claude_code import build_options
 from app.config import Settings
 from app.db import SessionRow
 
@@ -124,6 +125,18 @@ def test_build_options_includes_mcp_server_and_allowed_tools() -> None:
     options = build_options(_settings(), sdk_session_id=None)
     assert options.mcp_servers == {"local": registry.mcp_server}
     assert options.allowed_tools == [*registry.allowed_tools, "WebSearch"]
+
+
+def test_build_options_web_access_selects_web_tools() -> None:
+    from app.tools import discover_tools
+
+    local = list(discover_tools().allowed_tools)
+    both = build_options(_settings(), None, WebAccess(search=True, fetch=True))
+    fetch_only = build_options(_settings(), None, WebAccess(search=False, fetch=True))
+    offline = build_options(_settings(), None, WebAccess(search=False, fetch=False))
+    assert both.allowed_tools == [*local, "WebSearch", "WebFetch"]
+    assert fetch_only.allowed_tools == [*local, "WebFetch"]
+    assert offline.allowed_tools == local
 
 
 def test_build_options_omits_resume_when_session_id_is_none() -> None:

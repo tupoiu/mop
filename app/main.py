@@ -23,6 +23,7 @@ from typing_extensions import TypedDict
 
 from app import agent, tools
 from app.backends import get_backend
+from app.backends.base import WebAccess
 from app.config import Settings, load_settings
 from app.db import (
     append_message,
@@ -77,6 +78,8 @@ class _CreateSessionBody(BaseModel):
 
 class _SendMessageBody(BaseModel):
     content: str
+    web_search: bool = True
+    web_fetch: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +176,13 @@ async def _send_message(
 
     async def _generate() -> AsyncIterator[bytes]:
         try:
-            async for event in agent.stream_turn(settings, db_path, session, body.content):
+            async for event in agent.stream_turn(
+                settings,
+                db_path,
+                session,
+                body.content,
+                WebAccess(search=body.web_search, fetch=body.web_fetch),
+            ):
                 if await request.is_disconnected():
                     break
                 yield serialize(event)

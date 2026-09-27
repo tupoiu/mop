@@ -21,23 +21,27 @@ from claude_agent_sdk import (
 
 from app import tools
 from app.backends.base import (
+    DEFAULT_WEB,
     AssistantText,
     BackendEvent,
     Completed,
     Delta,
     ToolCall,
     ToolResult,
+    WebAccess,
 )
 from app.config import Settings
 from app.db import MessageRow
 
 
-def build_options(settings: Settings, sdk_session_id: str | None) -> ClaudeAgentOptions:
+def build_options(
+    settings: Settings, sdk_session_id: str | None, web: WebAccess = DEFAULT_WEB
+) -> ClaudeAgentOptions:
     registry = tools.discover_tools()
+    web_tools = [name for name, on in (("WebSearch", web.search), ("WebFetch", web.fetch)) if on]
     return ClaudeAgentOptions(
         mcp_servers={"local": registry.mcp_server},
-        # Web search is enabled by default via the SDK's built-in WebSearch tool.
-        allowed_tools=[*registry.allowed_tools, "WebSearch"],
+        allowed_tools=[*registry.allowed_tools, *web_tools],
         resume=sdk_session_id,
         model=settings.anthropic_model,
         include_partial_messages=True,
@@ -75,8 +79,9 @@ class ClaudeCodeBackend:
         prompt: str,
         history: list[MessageRow],
         resume_id: str | None,
+        web: WebAccess = DEFAULT_WEB,
     ) -> AsyncIterator[BackendEvent]:
-        options = build_options(settings, resume_id)
+        options = build_options(settings, resume_id, web)
         async for message in query(prompt=prompt, options=options):
             if isinstance(message, StreamEvent):
                 raw = message.event

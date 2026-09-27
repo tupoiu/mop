@@ -7,11 +7,13 @@ from typing import Any, TypedDict
 
 from app import ally, backends, db
 from app.backends.base import (
+    DEFAULT_WEB,
     AssistantText,
     Completed,
     Delta,
     ToolCall,
     ToolResult,
+    WebAccess,
 )
 from app.config import Settings
 from app.db import SessionRow
@@ -49,6 +51,7 @@ async def stream_turn(
     db_path: Path,
     session: SessionRow,
     user_content: str,
+    web: WebAccess = DEFAULT_WEB,
 ) -> AsyncIterator[SSEEvent]:
     backend = backends.get_backend(settings)
     sdk_session_id_persisted = session.sdk_session_id is not None
@@ -73,6 +76,7 @@ async def stream_turn(
             prompt=user_content,
             history=messages,
             resume_id=session.sdk_session_id,
+            web=web,
         ):
             if isinstance(event, Delta):
                 streamed_any_text = True

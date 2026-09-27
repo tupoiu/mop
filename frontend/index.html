@@ -55,6 +55,16 @@
     </main>
   </div>
 
+  <div id="palette" class="palette" hidden>
+    <div id="palette-backdrop" class="palette-backdrop"></div>
+    <div class="palette-box" role="dialog" aria-modal="true" aria-label="Command palette">
+      <input id="palette-input" class="palette-input" type="text" placeholder="Type a command"
+             autocomplete="off" spellcheck="false" role="combobox"
+             aria-controls="palette-list" aria-expanded="true" />
+      <ul id="palette-list" class="palette-list" role="listbox"></ul>
+    </div>
+  </div>
+
   <script type="module" src="./app.js"></script>
 </body>
 </html>
