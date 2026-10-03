@@ -317,6 +317,7 @@ async function streamTurn(sessionId, userContent) {
 // --- Commands ---
 
 async function newChat() {
+  document.getElementById("composer-input").focus();
   const session = await api("POST", "/api/sessions", {});
   activeSessionId = session.id;
   await loadSessions();

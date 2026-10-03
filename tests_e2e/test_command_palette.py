@@ -72,6 +72,7 @@ def test_new_chat_command_clears_conversation(page: Page, stub_url: str) -> None
     page.locator("#palette-input").fill("new chat")
     page.keyboard.press("Enter")
     expect(page.locator(".bubble")).to_have_count(0)
+    expect(page.locator("#composer-input")).to_be_focused()
 
 
 def test_web_flags_are_sent_with_the_turn(page: Page, stub_url: str) -> None:
