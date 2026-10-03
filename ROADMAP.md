@@ -46,6 +46,8 @@ I think we want the process to look roughly like this:
 
 - ~~**Command palette**~~: Done — Ctrl+Shift+P opens it with New Chat and the web search/fetch/offline toggles (`specs/command-palette/spec.md`). The Random words item can add its command here.
 
+- **Conversation text search** In the command palette, `//` searches inside the text of conversations, the way `/` searches chat titles.
+
 - **Keybinds** Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
 
 - **Refactor away from "golden-value tests" to typed structures** As of 28/06/2026, in test_ally.py, we have a "golden-value" test which fixes values of strings so that the ally panel's dependents can't break. To start with, the ally panel shouldn't really have dependents, but more importantly, fixing string values in tests locks in functionality that we want to be able to refactor. We should move to reflecting these specific values with enums/StrEnums. In addition we should do a sweep through the codebase of all other uses of this pattern, and audit them to see whether it makes sense to refactor. We may be able to do this with Haiku/a small model.
