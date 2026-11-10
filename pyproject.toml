@@ -181,11 +181,14 @@ type = "layers"
 containers = ["app"]
 layers = [
     "main",
-    "agent",
+    "block_routes | agent",
     "ally",
     "backends",
     "tools | db | events | config",
+    "blocks | snippet",
 ]
+# A new module must be given a layer.
+exhaustive = true
 
 [[tool.importlinter.contracts]]
 name = "Backends share only the base vocabulary"
