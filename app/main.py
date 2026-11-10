@@ -169,25 +169,30 @@ async def _send_message(
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
 
-    await append_message(
-        db_path,
-        session_id=session_id,
-        role="user",
-        kind="text",
-        content_json=json.dumps({"text": body.content}),
-    )
-
     locks: dict[str, asyncio.Lock] = request.app.state.session_locks
     if session_id not in locks:
         locks[session_id] = asyncio.Lock()
     lock = locks[session_id]
 
+    # Refuse before saving. A rejected message must not stay in the history.
     if lock.locked():
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content={"error": "session_busy"},
         )
     await lock.acquire()
+
+    try:
+        await append_message(
+            db_path,
+            session_id=session_id,
+            role="user",
+            kind="text",
+            content_json=json.dumps({"text": body.content}),
+        )
+    except BaseException:
+        lock.release()
+        raise
 
     async def _generate() -> AsyncIterator[bytes]:
         try:

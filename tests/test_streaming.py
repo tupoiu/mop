@@ -289,6 +289,10 @@ async def test_send_message_returns_409_when_session_locked(
     assert resp.status_code == 409
     assert resp.json()["error"] == "session_busy"
 
+    # The rejected message is not in the history. It used to be saved, then refused.
+    stored = (await client.get(f"/api/sessions/{session_id}/messages")).json()["messages"]
+    assert [json.loads(m["content_json"])["text"] for m in stored] == ["first"]
+
     # Unblock the first stream so the fixture cleans up
     unblock.set()
     await asyncio.wait_for(first_task, timeout=3.0)
