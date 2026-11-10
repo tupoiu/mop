@@ -2,6 +2,7 @@
 // fetch + ReadableStream, because native EventSource cannot POST a body.
 
 import { applyAllyMetrics, applyAllySummary } from "./ally.js";
+import { watchForQuestion } from "./questions.js";
 import { loadSessions, selectSession } from "./sessions.js";
 import { state } from "./state.js";
 import {
@@ -79,6 +80,8 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
   // Any chat switch redraws the pane from stored rows. Streamed text is then missing.
   let redrawn = false;
   const onSwitch = () => (redrawn = true);
+  // The server is writing a marked question for this chat.
+  let questionPending = false;
   document.addEventListener("mop:active-session", onSwitch);
 
   try {
@@ -105,7 +108,10 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
     }
     for await (const { type, data } of sseEvents(resp.body)) {
       if (!visible()) continue;
-      if (type === "done") break;
+      if (type === "done") {
+        questionPending = Boolean(data.question_pending);
+        break;
+      }
       const handle = HANDLERS[type];
       if (handle) handle(data);
       // Voice mode speaks the reply as it arrives.
@@ -126,6 +132,7 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
     if (visible()) {
       endTurn();
       if (redrawn) await selectSession(sessionId);
+      if (questionPending && visible()) watchForQuestion(sessionId);
     }
     await loadSessions().catch(() => {});
   }

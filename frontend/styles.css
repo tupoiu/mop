@@ -709,4 +709,103 @@ button:hover { filter: brightness(1.1); }
   opacity: 0.4;
   cursor: default;
   filter: none;
+
+/* Marked question: a small panel after the reply it follows. */
+.question-panel {
+  align-self: flex-start;
+  max-width: 80%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+}
+
+.question-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.question-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.question-text,
+.question-result p {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.question-panel .question-option {
+  padding: 4px 10px;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+}
+
+.question-panel .bar-button:disabled { cursor: default; }
+.question-panel .bar-button:disabled:hover { color: var(--muted); }
+
+.question-panel .question-option.chosen,
+.question-panel .question-option.chosen:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.question-form {
+  display: flex;
+  gap: 6px;
+}
+
+.question-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.question-result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.question-result:empty,
+.question-actions:empty { display: none; }
+
+.question-verdict { font-weight: 600; }
+.question-verdict.correct { font-size: 18px; line-height: 1; color: var(--match-exact); }
+.question-verdict.partly { color: var(--match-close); }
+.question-verdict.wrong,
+.question-error { color: #ff8a8a; }
+.question-explanation { color: var(--muted); }
+
+.question-actions {
+  display: flex;
+  gap: 6px;
+}
+
+@media (max-width: 700px) {
+  .question-panel { max-width: 92%; }
 }

@@ -2,6 +2,7 @@
 
 import { resetAllyPanel } from "./ally.js";
 import { api } from "./api.js";
+import { drawQuestions, fetchQuestions } from "./questions.js";
 import { state } from "./state.js";
 import { clearTranscript, renderHistory } from "./transcript.js";
 
@@ -64,10 +65,12 @@ export async function selectSession(sessionId, { ord } = {}) {
   closeSidebar();
   markActive();
   resetAllyPanel();
+  const questions = fetchQuestions(sessionId);
   const { messages } = await api("GET", `/api/sessions/${sessionId}/messages`);
   // A slow response must not paint over a chat the user has since switched to.
   if (state.activeSessionId !== sessionId) return;
   renderHistory(messages);
+  drawQuestions(sessionId, await questions);
   if (ord !== undefined) revealMessage(ord);
 }
 
