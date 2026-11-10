@@ -4,6 +4,7 @@ import { renderModelLine } from "./ally.js";
 import { recency, searchChats } from "./chat-search.js";
 import { newChat, selectSession, sessionLabel, stepSession } from "./sessions.js";
 import { DEFAULT_WEB, state } from "./state.js";
+import { createTextSearch, MIN_QUERY, snippetMatch, textQuery } from "./text-search.js";
 import { addRandomWords } from "./words.js";
 
 function composerInput() {
@@ -29,6 +30,16 @@ const COMMANDS = [
     run: () => {
       document.getElementById("palette-input").value = "/";
       paletteIndex = 0;
+      renderPalette();
+    },
+  },
+  {
+    label: () => "// Search in chats…",
+    keepOpen: true,
+    run: () => {
+      document.getElementById("palette-input").value = "//";
+      paletteIndex = 0;
+      updateTextSearch();
       renderPalette();
     },
   },
@@ -69,6 +80,44 @@ function chatItem({ session, match }) {
   };
 }
 
+// A message hit: the snippet, then the chat and the message time on the right.
+function hitItem(hit) {
+  return {
+    label: () => hit.snippet,
+    match: snippetMatch(hit),
+    chat: sessionLabel({ id: hit.session_id, title: hit.session_title }),
+    hint: recency(hit.created_at),
+    run: () => {
+      composerInput().focus();
+      return selectSession(hit.session_id, { ord: hit.ord });
+    },
+  };
+}
+
+// Repaint when a search response lands, if "//" mode is still showing.
+const textSearch = createTextSearch(() => {
+  if (isPaletteOpen() && paletteTextQuery() !== null) renderPalette();
+});
+
+function paletteTextQuery() {
+  return textQuery(document.getElementById("palette-input").value);
+}
+
+// Runs on input changes only. Re-renders must not start new requests.
+function updateTextSearch() {
+  const query = paletteTextQuery();
+  if (query === null) textSearch.reset();
+  else textSearch.request(query);
+}
+
+// The row shown in place of results in "//" mode.
+function textSearchStatus(view) {
+  if (view.status === "short") return `Type at least ${MIN_QUERY} characters`;
+  if (view.status === "error") return "Search failed";
+  if (view.status === "loading") return "Searching…";
+  return "No matching messages";
+}
+
 // Colour only the matched parts, so the title stays readable.
 function renderLabel(el, text, match) {
   if (!match) {
@@ -97,18 +146,20 @@ function isPaletteOpen() {
 
 function renderPalette() {
   const raw = document.getElementById("palette-input").value.trimStart().toLowerCase();
-  const chatMode = raw.startsWith("/");
+  const textMode = paletteTextQuery() !== null;
+  const chatMode = !textMode && raw.startsWith("/");
   const query = chatMode ? raw.slice(1).trim() : raw.trim();
-  paletteMatches = chatMode
-    ? searchChats(state.sessions, query).map(chatItem)
-    : COMMANDS.filter((c) => c.label().toLowerCase().includes(query));
+  if (textMode) paletteMatches = textSearch.view.hits.map(hitItem);
+  else if (chatMode) paletteMatches = searchChats(state.sessions, query).map(chatItem);
+  else paletteMatches = COMMANDS.filter((c) => c.label().toLowerCase().includes(query));
   paletteIndex = Math.min(paletteIndex, Math.max(paletteMatches.length - 1, 0));
   const list = document.getElementById("palette-list");
   list.innerHTML = "";
   if (!paletteMatches.length) {
     const li = document.createElement("li");
     li.className = "palette-empty";
-    li.textContent = chatMode ? "No matching chats" : "No matching commands";
+    if (textMode) li.textContent = textSearchStatus(textSearch.view);
+    else li.textContent = chatMode ? "No matching chats" : "No matching commands";
     list.appendChild(li);
     return;
   }
@@ -121,10 +172,16 @@ function renderPalette() {
     label.className = "palette-label";
     renderLabel(label, cmd.label(), cmd.match);
     li.append(label);
-    if (cmd.hint) {
+    if (cmd.hint || cmd.chat) {
       const hint = document.createElement("span");
       hint.className = "palette-meta";
-      hint.textContent = cmd.hint;
+      if (cmd.chat) {
+        const chat = document.createElement("span");
+        chat.className = "palette-chat";
+        chat.textContent = cmd.chat;
+        hint.append(chat, cmd.hint ? " · " : "");
+      }
+      hint.append(cmd.hint);
       li.append(hint);
     }
     li.addEventListener("mousemove", () => {
@@ -151,6 +208,7 @@ function openPalette() {
 }
 
 function closePalette() {
+  textSearch.reset();
   document.getElementById("palette").hidden = true;
   if (paletteReturnFocus && paletteReturnFocus.focus) paletteReturnFocus.focus();
   paletteReturnFocus = null;
@@ -174,6 +232,7 @@ export function watchPalette() {
   const input = document.getElementById("palette-input");
   input.addEventListener("input", () => {
     paletteIndex = 0;
+    updateTextSearch();
     renderPalette();
   });
   input.addEventListener("keydown", (e) => {

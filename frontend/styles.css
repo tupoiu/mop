@@ -646,3 +646,28 @@ button:hover { filter: brightness(1.1); }
 
 .match-exact { color: var(--match-exact); }
 .match-close { color: var(--match-close); }
+
+/* Chat name on "//" text search results. Long titles are cut. */
+.palette-chat {
+  display: inline-block;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* A message opened from text search. The outline fades out. */
+.search-hit {
+  outline: 2px solid var(--match-exact);
+  outline-offset: 2px;
+  animation: search-hit-fade 2s ease-in forwards;
+}
+
+@keyframes search-hit-fade {
+  to { outline-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-hit { animation: none; }
+}

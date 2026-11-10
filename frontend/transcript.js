@@ -166,6 +166,7 @@ function parseContent(msg) {
 export function renderHistory(messages) {
   clearTranscript();
   for (const msg of messages) {
+    const rowsBefore = conv().childElementCount;
     const content = parseContent(msg);
     if (msg.kind === "tool_call") addToolCall(content.name, content.input);
     else if (msg.kind === "tool_result") addToolResult(content.output, content.is_error);
@@ -174,6 +175,8 @@ export function renderHistory(messages) {
     else appendAssistantText(content.text || "");
     // Each stored assistant row is its own bubble.
     if (msg.kind === "text" && msg.role === "assistant") closeOpen();
+    // Text search finds the row by its ord. Empty text adds no row.
+    if (conv().childElementCount > rowsBefore) conv().lastElementChild.dataset.ord = msg.ord;
   }
   endTurn();
   scrollToBottom({ force: true });

@@ -24,6 +24,8 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from typing_extensions import TypedDict
 
+from app.snippet import find_match, make_snippet
+
 
 class _SessionRow(TypedDict):
     id: str
@@ -45,6 +47,17 @@ class _MessageRow(TypedDict):
     kind: str
     content_json: str
     created_at: str
+
+
+class _SearchHit(TypedDict):
+    session_id: str
+    session_title: str | None
+    ord: int
+    role: str
+    created_at: str
+    snippet: str
+    match_start: int
+    match_end: int
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -100,12 +113,39 @@ def _row(ord_: int, role: str, kind: str, content: dict[str, object]) -> _Messag
 
 _HISTORY_ROWS: list[_MessageRow] = [
     _row(1, "user", "text", {"text": "look it up"}),
-    _row(2, "assistant", "text", {"text": "Checking."}),
+    # The emoji is two UTF-16 units. It tests the search offset conversion.
+    _row(2, "assistant", "text", {"text": "🔍 Checking."}),
     _row(3, "assistant", "tool_call", {"id": "t1", "name": "echo", "input": {"text": "hi"}}),
     _row(4, "user", "tool_result", {"tool_use_id": "t1", "output": "hi", "is_error": False}),
     _row(5, "assistant", "text", {"text": _HISTORY_MARKDOWN}),
     _row(6, "assistant", "error", {"message": "model overloaded"}),
 ]
+
+
+def _search_history(query: str, limit: int) -> list[_SearchHit]:
+    """Text search over _HISTORY_ROWS, shaped like the real /api/search."""
+    hits: list[_SearchHit] = []
+    for row in reversed(_HISTORY_ROWS):
+        if row["kind"] != "text":
+            continue
+        text = json.loads(row["content_json"])["text"]
+        span = find_match(text, query)
+        if span is None:
+            continue
+        snippet = make_snippet(text, *span)
+        hits.append(
+            _SearchHit(
+                session_id=row["session_id"],
+                session_title="Stored history",
+                ord=row["ord"],
+                role=row["role"],
+                created_at=row["created_at"],
+                snippet=snippet.text,
+                match_start=snippet.match_start,
+                match_end=snippet.match_end,
+            )
+        )
+    return hits[:limit]
 
 
 def _build_stub_app() -> FastAPI:
@@ -156,6 +196,11 @@ def _build_stub_app() -> FastAPI:
     @app.get("/api/sessions/{session_id}/messages")
     async def get_messages(session_id: str) -> dict[str, list[_MessageRow]]:
         return {"messages": _HISTORY_ROWS if session_id == HISTORY_SESSION_ID else []}
+
+    @app.get("/api/search")
+    async def search(q: str = "", limit: int = 50) -> dict[str, list[_SearchHit]]:
+        query = q.strip()
+        return {"results": _search_history(query, limit) if len(query) >= 2 else []}
 
     @app.post("/api/sessions/{session_id}/messages")
     async def send_message(session_id: str) -> StreamingResponse:

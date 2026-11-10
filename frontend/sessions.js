@@ -45,7 +45,19 @@ export async function loadSessions() {
   markActive();
 }
 
-export async function selectSession(sessionId) {
+const REVEAL_MS = 2000;
+
+// Scroll a history row to the middle and flash it. Text search uses this.
+function revealMessage(ord) {
+  const row = document.querySelector(`#conversation [data-ord="${CSS.escape(String(ord))}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: "center" });
+  row.classList.add("search-hit");
+  setTimeout(() => row.classList.remove("search-hit"), REVEAL_MS);
+}
+
+// `ord`, if given, is a message to scroll to once the history is drawn.
+export async function selectSession(sessionId, { ord } = {}) {
   state.activeSessionId = sessionId;
   setHash(sessionId);
   announceActive();
@@ -56,6 +68,7 @@ export async function selectSession(sessionId) {
   // A slow response must not paint over a chat the user has since switched to.
   if (state.activeSessionId !== sessionId) return;
   renderHistory(messages);
+  if (ord !== undefined) revealMessage(ord);
 }
 
 // Create the chat on the server and make it the active one.

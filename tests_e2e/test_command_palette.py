@@ -19,7 +19,7 @@ def _open(page: Page, stub_url: str) -> None:
 def test_shortcut_opens_palette_with_focus_and_escape_closes(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     expect(page.locator("#palette-input")).to_be_focused()
-    expect(page.locator("#palette-list li")).to_have_count(8)
+    expect(page.locator("#palette-list li")).to_have_count(9)
 
     page.keyboard.press("Escape")
     expect(page.locator("#palette")).to_be_hidden()
@@ -38,7 +38,8 @@ def test_arrow_and_enter_run_highlighted_command(page: Page, stub_url: str) -> N
     _open(page, stub_url)
     expect(page.locator("#model-line")).to_contain_text("web: search")
 
-    # Search chats -> New Chat -> Toggle Web Search.
+    # Search chats -> Search in chats -> New Chat -> Toggle Web Search.
+    page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
     expect(page.locator('#palette-list li[aria-selected="true"]')).to_contain_text("Web Search")
