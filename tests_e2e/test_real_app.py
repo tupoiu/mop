@@ -33,10 +33,43 @@ _REPLY_CHUNKS = [
     "- Neaps on the 21st\n",
 ]
 _ANALYSIS = {"topic": "Tide tables for Whitby", "classification": "Other"}
+# A user message with this phrase gets a tool call that makes a block.
+_BLOCK_MARKER = "make a block"
+_BLOCK_ARGS = json.dumps(
+    {"title": "Harbour clock", "html": "<!doctype html><h1>Harbour clock</h1>"}
+)
+_BLOCK_REPLY = "The harbour clock is above."
+
+
+def _tool_call_chunks() -> list[dict[str, Any]]:
+    """A streamed call to create_html_block, its arguments in two pieces."""
+    first = {
+        "index": 0,
+        "id": "call_e2e",
+        "type": "function",
+        "function": {"name": "mcp__local__create_html_block", "arguments": _BLOCK_ARGS[:20]},
+    }
+    rest = {"index": 0, "function": {"arguments": _BLOCK_ARGS[20:]}}
+    return [
+        {"id": "gen-e2e", "choices": [{"delta": {"tool_calls": [first]}}]},
+        {"id": "gen-e2e", "choices": [{"delta": {"tool_calls": [rest]}}]},
+        {"id": "gen-e2e", "choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    ]
+
+
+def _reply_chunks(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    last = messages[-1]
+    if last["role"] == "tool":
+        texts = [_BLOCK_REPLY]
+    elif _BLOCK_MARKER in str(last.get("content")):
+        return _tool_call_chunks()
+    else:
+        texts = _REPLY_CHUNKS
+    return [{"id": "gen-e2e", "choices": [{"delta": {"content": text}}]} for text in texts]
 
 
 def _fake_provider() -> FastAPI:
-    """Just enough of the OpenRouter chat-completions API for one scripted reply."""
+    """Just enough of the OpenRouter chat-completions API for a few scripted replies."""
     app = FastAPI()
 
     @app.post("/chat/completions", response_model=None)
@@ -47,8 +80,7 @@ def _fake_provider() -> FastAPI:
             return JSONResponse({"choices": [{"message": {"content": json.dumps(_ANALYSIS)}}]})
 
         async def stream() -> AsyncIterator[bytes]:
-            for text in _REPLY_CHUNKS:
-                chunk = {"id": "gen-e2e", "choices": [{"delta": {"content": text}}]}
+            for chunk in _reply_chunks(body["messages"]):
                 yield f"data: {json.dumps(chunk)}\n\n".encode()
             usage = {"id": "gen-e2e", "choices": [], "usage": {"total_tokens": 42}}
             yield f"data: {json.dumps(usage)}\n\n".encode()
@@ -400,3 +432,28 @@ def test_blocks_list_opens_the_permalink(page: Page, app_url: str) -> None:
     viewer.wait_for_load_state()
     assert viewer.url.endswith(f"/b/{BOIDS_ID}")
     expect(viewer).to_have_title("Boids with a hawk \u00b7 mop block")
+
+
+# --- Tool use on the openrouter backend. Last: it adds a block to the blocks list. ---
+
+
+def test_a_tool_call_makes_a_block_live_and_in_history(page: Page, app_url: str) -> None:
+    page.goto(f"{app_url}/")
+    page.locator("#new-chat").click()
+    page.locator("#composer-input").fill(f"Please {_BLOCK_MARKER} with a clock")
+    page.locator("#composer-input").press("Enter")
+
+    card = page.locator(".block-card")
+    expect(card).to_have_count(1)
+    expect(card.locator(".block-title")).to_have_text("Harbour clock")
+    expect(card.frame_locator("iframe").locator("h1")).to_have_text("Harbour clock")
+    # The follow-up text comes after the card.
+    expect(page.locator(".block-card + .bubble.assistant")).to_have_text(_BLOCK_REPLY)
+    expect(page.locator("#composer-send")).to_have_text("Send")
+
+    page.reload()
+    expect(page.locator(".bubble.user")).to_have_text([f"Please {_BLOCK_MARKER} with a clock"])
+    card = page.locator(".block-card")
+    expect(card).to_have_count(1)
+    expect(card.frame_locator("iframe").locator("h1")).to_have_text("Harbour clock")
+    expect(page.locator(".block-card + .bubble.assistant")).to_have_text(_BLOCK_REPLY)
