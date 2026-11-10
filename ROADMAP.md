@@ -43,6 +43,7 @@ Status: browser-only prototype built (`voice` under the composer, `specs/voice/s
 I'd love to be able to have responsive voice control which gives a quick answer (maybe we spin off a new thread in parallel?) and then expands on it if it's helpful. Latency for the quick answer starting of under 1-2 seconds would be ideal. It should be able to be kicked off from the chat (and use the history of that chat). Also I'd like to be able to mix it with coding (i.e. it'd be nice to be able to say "make a version of that in your container")
 
 ### Marked questions
+Status: V1 built, off by default (`MARKED_QUESTIONS=on`). See `specs/marked-questions/spec.md`.
 
 I recently edited my system prompt for Claude web to include instructions to "In the past I have tended to get stuck thinking more than doing - ask a specific question that can be marked, and let the ceremony be small - markable question (multiple choice can work), I answer with the verifiable answer and continue the thread of the conversation in parallel. In your thinking block (so I can’t see it), check you know the answer, otherwise estimate if you would be able to find out with one or two googles and fetches. Don’t dwell on the answer to the question unless I get it wrong (or ask about it)."
 
