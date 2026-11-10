@@ -58,7 +58,20 @@ function revealMessage(ord) {
 }
 
 // `ord`, if given, is a message to scroll to once the history is drawn.
-export async function selectSession(sessionId, { ord } = {}) {
+// The history load in flight. A message sent now must wait for it,
+// or the stored rows would be drawn over the new bubble.
+let loading = Promise.resolve();
+
+export function historyLoaded() {
+  return loading;
+}
+
+export function selectSession(sessionId, options) {
+  loading = openSession(sessionId, options).catch(() => {});
+  return loading;
+}
+
+async function openSession(sessionId, { ord } = {}) {
   state.activeSessionId = sessionId;
   setHash(sessionId);
   announceActive();

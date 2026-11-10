@@ -1,6 +1,6 @@
 """The conversation pane: stored history, Markdown, Stop, and the chat hash."""
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests_e2e.conftest import HISTORY_SESSION_ID
 
@@ -148,3 +148,28 @@ def test_deleting_a_busy_chat_explains_itself(page: Page, stub_url: str) -> None
 
     expect(page.locator(".notice.error").last).to_contain_text("Could not delete the chat")
     expect(page.locator("#session-list li", has_text="Stored history")).to_have_count(1)
+
+
+def test_message_sent_while_a_chat_is_still_loading_is_kept(page: Page, stub_url: str) -> None:
+    """Click a chat and send at once. The history must not be drawn over the new bubble."""
+    page.goto(f"{stub_url}/")
+    expect(page.locator("#session-list li").first).to_be_visible()
+
+    # Hold the history response until after the message is sent.
+    held: list[Route] = []
+    page.route("**/api/sessions/*/messages", lambda route: _hold_get(route, held))
+    page.locator("#session-list li", has_text="Stored history").click()
+    page.locator("#composer-input").fill("one more thing")
+    page.locator("#composer-input").press("Enter")
+    page.wait_for_timeout(200)
+    for route in held:
+        route.continue_()
+
+    expect(page.locator(".bubble.user")).to_have_text(["look it up", "one more thing"])
+
+
+def _hold_get(route: Route, held: list[Route]) -> None:
+    if route.request.method == "GET":
+        held.append(route)
+    else:
+        route.continue_()

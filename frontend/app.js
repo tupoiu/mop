@@ -5,6 +5,7 @@ import { isCheckinOpen, watchCheckins } from "./checkins.js";
 import { watchPalette } from "./palette.js";
 import {
   createSession,
+  historyLoaded,
   loadSessions,
   newChat,
   selectSession,
@@ -45,6 +46,7 @@ async function submitComposer() {
   const content = input.value.trim();
   if (!content) return false;
   if (!state.activeSessionId) await createSession();
+  await historyLoaded();
   input.value = "";
   fitComposer();
   addUserBubble(content);
