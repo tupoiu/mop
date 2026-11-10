@@ -20,6 +20,7 @@ exec "$PODMAN" run --rm \
   -e PYTHONDONTWRITEBYTECODE=1 \
   "$IMAGE" bash -c '
     command -v uv >/dev/null || pip install -q --break-system-packages --root-user-action=ignore uv
-    uv sync --group dev --frozen -q
+    # Several checkouts share this venv. One sync at a time.
+    flock /opt/mop/sync.lock uv sync --group dev --frozen -q
     exec uv run --frozen "$@"
   ' -- "$@"
