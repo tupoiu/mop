@@ -10,6 +10,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from app.config import Settings
 from app.db import MessageRow
+from app.tools._context import ToolContext
 
 
 @dataclass(frozen=True)
@@ -76,12 +77,14 @@ class Backend(Protocol):
         history: list[MessageRow],
         resume_id: str | None,
         web: WebAccess = DEFAULT_WEB,
+        tool_context: ToolContext | None = None,
     ) -> AsyncGenerator[BackendEvent, None]:
         """Stream one assistant turn.
 
         ``resume_id`` is the provider-side session id for backends that keep
         conversation state; stateless backends replay ``history`` instead.
         ``history`` includes the just-sent user message.
+        ``tool_context`` binds per-chat tools; None offers the static tools only.
         """
         ...
 

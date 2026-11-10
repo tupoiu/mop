@@ -25,6 +25,7 @@ from app.events import (
     ToolCallEvent,
     ToolResultEvent,
 )
+from app.tools._context import ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,11 @@ async def stream_turn(
         history=messages,
         resume_id=session.sdk_session_id,
         web=web,
+        tool_context=ToolContext(
+            db_path=db_path,
+            session_id=session.id,
+            blocks_backup_dir=settings.blocks_backup_dir,
+        ),
     )
     try:
         async for event in backend_events:

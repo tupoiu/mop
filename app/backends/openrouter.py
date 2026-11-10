@@ -14,6 +14,7 @@ import httpx
 from app.backends.base import DEFAULT_WEB, AssistantText, BackendEvent, Completed, Delta, WebAccess
 from app.config import Settings
 from app.db import MessageRow, Role, message_text
+from app.tools._context import ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +80,9 @@ class OpenRouterBackend:
         history: list[MessageRow],
         resume_id: str | None,
         web: WebAccess = DEFAULT_WEB,
+        tool_context: ToolContext | None = None,
     ) -> AsyncGenerator[BackendEvent, None]:
-        # Text only: web tools are not offered, so ``web`` is ignored.
+        # Text only: no tools are offered, so ``web`` and ``tool_context`` are ignored.
         body = {
             "model": settings.openrouter_model,
             "messages": build_messages(history, prompt),

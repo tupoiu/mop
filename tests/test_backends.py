@@ -196,6 +196,7 @@ async def test_stream_turn_over_openrouter_emits_same_event_contract(
         history: Any,
         resume_id: str | None,
         web: Any = None,
+        tool_context: Any = None,
     ) -> AsyncIterator[Any]:
         yield Delta(text="Hel")
         yield Delta(text="lo")

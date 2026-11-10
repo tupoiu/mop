@@ -32,12 +32,16 @@ from app.backends.base import (
 )
 from app.config import Settings
 from app.db import MessageRow
+from app.tools._context import ToolContext
 
 
 def build_options(
-    settings: Settings, sdk_session_id: str | None, web: WebAccess = DEFAULT_WEB
+    settings: Settings,
+    sdk_session_id: str | None,
+    web: WebAccess = DEFAULT_WEB,
+    tool_context: ToolContext | None = None,
 ) -> ClaudeAgentOptions:
-    registry = tools.discover_tools()
+    registry = tools.build_registry(tool_context)
     web_tools = [name for name, on in (("WebSearch", web.search), ("WebFetch", web.fetch)) if on]
     return ClaudeAgentOptions(
         mcp_servers={"local": registry.mcp_server},
@@ -80,8 +84,9 @@ class ClaudeCodeBackend:
         history: list[MessageRow],
         resume_id: str | None,
         web: WebAccess = DEFAULT_WEB,
+        tool_context: ToolContext | None = None,
     ) -> AsyncGenerator[BackendEvent, None]:
-        options = build_options(settings, resume_id, web)
+        options = build_options(settings, resume_id, web, tool_context)
         async for message in query(prompt=prompt, options=options):
             if isinstance(message, StreamEvent):
                 raw = message.event
