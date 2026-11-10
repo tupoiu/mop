@@ -129,6 +129,17 @@ cmd = "ruff check ."
 help = "Type-check the app with mypy (strict)."
 cmd = "mypy"
 
+[tool.poe.tasks.check]
+help = "Run every check: ruff, mypy, deptry, import-linter, vulture, pytest."
+sequence = [
+    "lint",
+    "types",
+    { cmd = "deptry ." },
+    { cmd = "lint-imports" },
+    { cmd = "vulture" },
+    "test",
+]
+
 [tool.poe.tasks.format]
 help = "Format the codebase with ruff."
 cmd = "ruff format ."

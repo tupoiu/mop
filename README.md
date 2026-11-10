@@ -77,6 +77,7 @@ firewalled when running it directly.
 ### 4. Development helpers
 
 Run `poe --help` to see all available commands.
+`uv run poe check` runs every lint, type, dependency, import-contract, dead-code and test check.
 
 ---
 

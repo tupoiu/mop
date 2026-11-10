@@ -15,3 +15,6 @@ For features, we should have a basic spec or execplan for nontrivial features. T
 - Check `specs/` for active specifications
 - Read `PYTHON_DEV_GUIDELINES.md` for Python-specific coding standards.
 
+### Before claiming a task done
+- Run `uv run poe check`. It must pass.
+
