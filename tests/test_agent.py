@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -19,11 +20,11 @@ from claude_agent_sdk import (
 from app import db
 from app.agent import stream_turn
 from app.ally import AllyAnalysis
-from app.backends.base import WebAccess
+from app.backends.base import Delta, WebAccess
 from app.backends.claude_code import build_options
 from app.config import Settings
 from app.db import SessionRow
-from app.events import TopicClass
+from app.events import TextEvent, TopicClass
 
 
 @pytest.fixture(autouse=True)
@@ -308,6 +309,31 @@ async def test_completed_turn_logs_one_info_line(
     assert "sdk-L" in message
     assert "is_error=True" in message
     assert str(usage) in message
+
+
+async def test_backend_stream_is_closed_when_consumer_stops_early(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+    closed: list[bool] = []
+
+    class _Backend:
+        async def stream(self, settings: Any, **kwargs: Any) -> AsyncIterator[Delta]:
+            try:
+                yield Delta(text="first")
+                yield Delta(text="never read")
+            finally:
+                closed.append(True)
+
+    monkeypatch.setattr("app.backends.get_backend", lambda settings: _Backend())
+
+    async with aclosing(stream_turn(_settings(), db_path, session, "hi")) as events:
+        async for event in events:
+            if isinstance(event, TextEvent):
+                break
+
+    # Nothing awaited since the close, so a GC-time finalizer cannot have run it.
+    assert closed == [True]
 
 
 async def test_subsequent_turn_touches_session_without_overwriting_sdk_id(

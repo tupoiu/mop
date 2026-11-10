@@ -4,7 +4,7 @@ Keeps conversation state provider-side: turns resume by ``sdk_session_id``,
 so the stored transcript is not replayed.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 from claude_agent_sdk import (
@@ -80,7 +80,7 @@ class ClaudeCodeBackend:
         history: list[MessageRow],
         resume_id: str | None,
         web: WebAccess = DEFAULT_WEB,
-    ) -> AsyncIterator[BackendEvent]:
+    ) -> AsyncGenerator[BackendEvent, None]:
         options = build_options(settings, resume_id, web)
         async for message in query(prompt=prompt, options=options):
             if isinstance(message, StreamEvent):

@@ -6,7 +6,7 @@ conversation state, so every turn replays the stored transcript.
 
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any, TypedDict
 
 import httpx
@@ -79,7 +79,7 @@ class OpenRouterBackend:
         history: list[MessageRow],
         resume_id: str | None,
         web: WebAccess = DEFAULT_WEB,
-    ) -> AsyncIterator[BackendEvent]:
+    ) -> AsyncGenerator[BackendEvent, None]:
         # Text only: web tools are not offered, so ``web`` is ignored.
         body = {
             "model": settings.openrouter_model,

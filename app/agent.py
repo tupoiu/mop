@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -52,7 +52,7 @@ async def stream_turn(
     session: SessionRow,
     user_content: str,
     web: WebAccess = DEFAULT_WEB,
-) -> AsyncIterator[SSEEvent]:
+) -> AsyncGenerator[SSEEvent, None]:
     backend = backends.get_backend(settings)
     sdk_session_id_persisted = session.sdk_session_id is not None
 
@@ -70,14 +70,15 @@ async def stream_turn(
         ally.analyze(settings, messages)
     )
 
+    backend_events = backend.stream(
+        settings,
+        prompt=user_content,
+        history=messages,
+        resume_id=session.sdk_session_id,
+        web=web,
+    )
     try:
-        async for event in backend.stream(
-            settings,
-            prompt=user_content,
-            history=messages,
-            resume_id=session.sdk_session_id,
-            web=web,
-        ):
+        async for event in backend_events:
             if isinstance(event, Delta):
                 streamed_any_text = True
                 yield TextEvent(text=event.text, message_ord=0)
@@ -186,3 +187,5 @@ async def stream_turn(
                 pass
             except Exception:
                 logger.debug("ally analysis task failed during cleanup", exc_info=True)
+        # Close the backend stream now, not at GC.
+        await backend_events.aclose()

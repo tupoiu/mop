@@ -4,7 +4,7 @@ A backend owns provider specifics only. Persistence, ally events and session
 bookkeeping stay in ``app.agent``, which consumes these events.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -76,7 +76,7 @@ class Backend(Protocol):
         history: list[MessageRow],
         resume_id: str | None,
         web: WebAccess = DEFAULT_WEB,
-    ) -> AsyncIterator[BackendEvent]:
+    ) -> AsyncGenerator[BackendEvent, None]:
         """Stream one assistant turn.
 
         ``resume_id`` is the provider-side session id for backends that keep

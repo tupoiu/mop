@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, status
@@ -178,16 +178,19 @@ async def _send_message(
 
     async def _generate() -> AsyncIterator[bytes]:
         try:
-            async for event in agent.stream_turn(
-                settings,
-                db_path,
-                session,
-                body.content,
-                WebAccess(search=body.web_search, fetch=body.web_fetch),
-            ):
-                if await request.is_disconnected():
-                    break
-                yield serialize(event)
+            async with aclosing(
+                agent.stream_turn(
+                    settings,
+                    db_path,
+                    session,
+                    body.content,
+                    WebAccess(search=body.web_search, fetch=body.web_fetch),
+                )
+            ) as events:
+                async for event in events:
+                    if await request.is_disconnected():
+                        break
+                    yield serialize(event)
         finally:
             lock.release()
 
