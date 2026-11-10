@@ -41,6 +41,8 @@ timeout_method = "thread"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# cities-project modules import each other as top-level names.
+src = [".", "cities-project", "cities-project/validators"]
 
 [tool.ruff.lint]
 select = [

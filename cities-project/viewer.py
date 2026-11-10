@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from city import City
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+
+from city import City
 
 HERE = Path(__file__).resolve().parent
 CITIES_DIR = HERE / "cities"

@@ -18,7 +18,7 @@ import uvicorn
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tests_e2e.conftest import _build_stub_app  # noqa: E402
+from tests_e2e.conftest import _build_stub_app
 
 SHOTS = Path(__file__).resolve().parent.parent / "screenshots" / "mobile_sidebar"
 
@@ -42,7 +42,9 @@ def _serve() -> tuple[str, uvicorn.Server, threading.Thread]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--url", default=None, help="Existing server URL; otherwise a stub is started")
+    parser.add_argument(
+        "--url", default=None, help="Existing server URL; otherwise a stub is started"
+    )
     args = parser.parse_args()
     SHOTS.mkdir(parents=True, exist_ok=True)
 

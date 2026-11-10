@@ -19,7 +19,6 @@ def make_city(tmp_path: Path, **overrides) -> City:
         max_num_works=3,
         total_works=8,
         max_words=100,
-        **{},
     )
     config.update(overrides)
     return City.init(tmp_path / "testcity", config)

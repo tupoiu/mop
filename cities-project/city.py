@@ -30,9 +30,8 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -200,7 +199,7 @@ class City:
     # -- setup ---------------------------------------------------------------
 
     @classmethod
-    def init(cls, path: Path, config: CityConfig) -> "City":
+    def init(cls, path: Path, config: CityConfig) -> City:
         city = cls(path)
         for d in (city.log, city.zeitgeist, city.archive, city.workbench):
             d.mkdir(parents=True, exist_ok=True)
@@ -325,7 +324,7 @@ class City:
             event="commit",
             work_id=work_id,
             words=len(text.split()),
-            created=datetime.now(timezone.utc).isoformat(),
+            created=datetime.now(UTC).isoformat(),
         ))
 
         # The log is permanent and takes everything; the zeitgeist is the Author's
@@ -339,7 +338,7 @@ class City:
                 event="reject",
                 work_id=work_id,
                 reason=reason,
-                rejected=datetime.now(timezone.utc).isoformat(),
+                rejected=datetime.now(UTC).isoformat(),
             ))
             print(f"  rejected {work_id}: {reason}", flush=True)
         return work_id
@@ -386,7 +385,7 @@ class City:
             self.ledger_append(EvictEntry(
                 event="evict",
                 work_id=work_id,
-                evicted=datetime.now(timezone.utc).isoformat(),
+                evicted=datetime.now(UTC).isoformat(),
             ))
             evicted.append(work_id)
         return evicted
@@ -413,7 +412,7 @@ class City:
         self.ledger_append(RecallEntry(
             event="recall",
             work_id=work_id,
-            recalled=datetime.now(timezone.utc).isoformat(),
+            recalled=datetime.now(UTC).isoformat(),
         ))
 
     def archivist_step(self) -> str | None:
