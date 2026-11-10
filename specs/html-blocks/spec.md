@@ -11,7 +11,7 @@ and contraptions"). It proves storage, versions, embedding and sharing. Blocks h
 - Every block has a permalink: `/b/{id}` (latest) and `/b/{id}/v/{n}` (one version).
 - Every version is also written to disk as a gzip file, outside the database.
 - A chat sees its own blocks. It sees another chat's block only after the user allows it.
-- `claude_code` backend only. `openrouter` has no tools, so it has no blocks.
+- Both backends. `openrouter` runs the block tools in-process as function calls.
 
 ## Safety model
 
@@ -85,8 +85,9 @@ Block tools need the calling session. Tool modules may export, next to the stati
 def build_tools(ctx: ToolContext) -> list[SdkMcpTool[Any]]: ...
 ```
 
-`ToolContext` carries `db_path`, `session_id` and `blocks_backup_dir`. The `claude_code`
-backend builds the MCP server once per turn from the static tools plus the context-bound ones.
+`ToolContext` carries `db_path`, `session_id` and `blocks_backup_dir`. Each turn, both backends
+use the static tools plus the context-bound ones: `claude_code` as an MCP server, `openrouter`
+as function definitions.
 
 | Tool | Does |
 |---|---|
@@ -126,5 +127,4 @@ Tool results are JSON text, so the frontend can render them without new event ki
 ## Not in V1
 
 - Contraptions with a backend or a container.
-- Blocks on the `openrouter` backend.
 - Diffing versions, deleting blocks from the UI.

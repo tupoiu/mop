@@ -2,7 +2,7 @@
 
 A small web app that exposes an agent (e.g. Claude) with a streaming chat UI.
 The server runs on FastAPI, persists conversation history in SQLite, and talks to a model
-through a pluggable **backend**: the Claude Code CLI (tools included) or OpenRouter.
+through a pluggable **backend**: the Claude Code CLI or OpenRouter. Both offer the local tools.
 
 ---
 
@@ -90,7 +90,7 @@ contract, so the frontend is identical either way.
 | Backend | Tools | Session state | Credential |
 |---------|-------|---------------|------------|
 | `claude_code` (default) | Local MCP tools + `WebSearch` | Resumed by the CLI via `sdk_session_id` | `ANTHROPIC_API_KEY` |
-| `openrouter` | **None — text only** | Stateless; the stored transcript is replayed each turn | `OPENROUTER_API_KEY` |
+| `openrouter` | Local MCP tools, as function calls run in-process (no web search) | Stateless; the stored transcript is replayed each turn | `OPENROUTER_API_KEY` |
 
 To run against OpenRouter:
 
@@ -105,8 +105,9 @@ running `openrouter`, and vice versa. The ally summary panel's side-model call g
 the same backend, so `ALLY_SUMMARY_MODEL` defaults per backend
 (`claude-haiku-4-5-20251001` / `anthropic/claude-haiku-4.5`).
 
-Tool support for OpenRouter is a planned follow-up; see
-`specs/pluggable-backends/spec.md`. Backend code lives in `app/backends/`.
+On `openrouter` the tools need a model that supports tool use. A model without it is
+retried without tools and answers in plain text. See `specs/pluggable-backends/spec.md`.
+Backend code lives in `app/backends/`.
 
 ---
 
@@ -167,7 +168,7 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 The agent can build a self-contained HTML page with the `create_html_block` tool. It runs
 inline in the chat inside a sandboxed frame and has a permalink at `/b/{id}`. Every version
 is kept, and also written to `BLOCKS_BACKUP_DIR` as gzip. Design and safety model:
-`specs/html-blocks/spec.md`. `claude_code` backend only.
+`specs/html-blocks/spec.md`. Works on both backends.
 
 To see two demo chats with blocks (no model calls):
 
@@ -202,13 +203,13 @@ TOOLS: list[SdkMcpTool[Any]] = [greet]
 ```
 
 That's all. The next time the server starts, `greet` will appear in the tool list available
-to the Claude agent. (Tools are offered by the `claude_code` backend only; the `openrouter`
-backend is text-only.)
+to the agent on both backends. (`openrouter` sends the tool's JSON Schema as a function
+definition, so give it a Pydantic args model as below.)
 
 **Key points:**
 
-- `@pydantic_tool(name, description, ArgsModel)` wraps your async handler and registers it
-  with the MCP server that the Claude Code CLI connects to.
+- `@pydantic_tool(name, description, ArgsModel)` wraps your async handler. `claude_code`
+  serves it over MCP; `openrouter` calls it in-process (`app/tools/_openai.py`).
 - The `ArgsModel` is a Pydantic `BaseModel` — add fields, validators, and defaults as needed.
 - Return a `ToolResult` containing one or more `TextContent` items.
 - Add the wrapped function to `TOOLS`; the auto-discovery in `app/tools/__init__.py` does
