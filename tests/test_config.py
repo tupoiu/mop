@@ -1,3 +1,4 @@
+import logging
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -146,3 +147,18 @@ def test_unknown_backend_raises(monkeypatch):
 
     with pytest.raises(RuntimeError, match="AGENT_BACKEND"):
         load_settings()
+
+
+def test_unset_env_vars_log_their_defaults(monkeypatch, caplog):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret-anthropic")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-secret-openrouter")
+    monkeypatch.setenv("ALLY_LATE_WINDOW", "22:00-06:00")
+
+    with caplog.at_level(logging.INFO, logger="app.config"):
+        load_settings()
+
+    assert "CONVERSATIONS_DB_PATH is unset" in caplog.text
+    assert "ANTHROPIC_MODEL is unset" in caplog.text
+    assert "ALLY_LATE_WINDOW" not in caplog.text
+    assert "sk-secret" not in caplog.text

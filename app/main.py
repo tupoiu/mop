@@ -206,11 +206,24 @@ async def _send_message(
 # ---------------------------------------------------------------------------
 
 
+def _show_app_logs() -> None:
+    """Send app.* records to uvicorn's handlers at uvicorn's level.
+
+    Uvicorn configures only its own loggers, so app INFO records were dropped.
+    """
+    app_logger = logging.getLogger("app")
+    if app_logger.handlers or logging.getLogger().handlers:
+        return  # Logging is configured elsewhere.
+    app_logger.handlers = list(logging.getLogger("uvicorn").handlers)
+    app_logger.setLevel(logging.getLogger("uvicorn.error").getEffectiveLevel())
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup / shutdown lifecycle handler.
 
     Startup order:
+    0. Route app.* logs through uvicorn's handlers.
     1. Load and validate settings from env vars.
     2. Initialise the SQLite database (idempotent DDL).
     3. Run tool discovery (walks app.tools, building the local MCP server) and
@@ -218,6 +231,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     4. Stash settings and an empty session_locks dict on app.state so route
        handlers can access them without importing global state.
     """
+    _show_app_logs()
     settings: Settings = load_settings()
     logger.info(
         "Settings loaded (backend=%s, model=%s, db=%s)",

@@ -1,7 +1,10 @@
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, get_args
+
+logger = logging.getLogger(__name__)
 
 BackendName = Literal["claude_code", "openrouter"]
 DEFAULT_BACKEND: BackendName = "claude_code"
@@ -29,8 +32,17 @@ def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
 
+def _env_or_default(name: str, default: str) -> str:
+    """Read a non-secret env var, logging when the default is used."""
+    value = _env(name)
+    if value:
+        return value
+    logger.info("%s is unset; using default %r", name, default)
+    return default
+
+
 def load_settings() -> Settings:
-    backend = _env("AGENT_BACKEND") or DEFAULT_BACKEND
+    backend = _env_or_default("AGENT_BACKEND", DEFAULT_BACKEND)
     if backend not in BACKEND_NAMES:
         raise RuntimeError(
             f"AGENT_BACKEND must be one of {', '.join(BACKEND_NAMES)}, got {backend!r}"
@@ -46,10 +58,12 @@ def load_settings() -> Settings:
             "OPENROUTER_API_KEY is required when AGENT_BACKEND=openrouter but is unset or empty"
         )
 
-    db_path = Path(_env("CONVERSATIONS_DB_PATH") or "conversations.db")
+    db_path = Path(_env_or_default("CONVERSATIONS_DB_PATH", "conversations.db"))
     model: str | None = _env("ANTHROPIC_MODEL") or None
-    ally_late_window = _env("ALLY_LATE_WINDOW") or "21:30-05:00"
-    ally_summary_model = _env("ALLY_SUMMARY_MODEL") or _DEFAULT_SUMMARY_MODELS[backend]
+    if model is None:
+        logger.info("ANTHROPIC_MODEL is unset; the Claude Code CLI picks the model")
+    ally_late_window = _env_or_default("ALLY_LATE_WINDOW", "21:30-05:00")
+    ally_summary_model = _env_or_default("ALLY_SUMMARY_MODEL", _DEFAULT_SUMMARY_MODELS[backend])
 
     return Settings(
         conversations_db_path=db_path,
@@ -58,6 +72,6 @@ def load_settings() -> Settings:
         ally_summary_model=ally_summary_model,
         agent_backend=backend,
         openrouter_api_key=openrouter_api_key,
-        openrouter_model=_env("OPENROUTER_MODEL") or "anthropic/claude-sonnet-4.5",
-        openrouter_base_url=_env("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1",
+        openrouter_model=_env_or_default("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.5"),
+        openrouter_base_url=_env_or_default("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
     )
