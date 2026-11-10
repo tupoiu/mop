@@ -1,6 +1,7 @@
 // The conversation pane. History and live streaming go through the same
 // functions, so a reloaded chat looks like it did while it streamed.
 
+import { blockCard, blockRequestCard, parseBlockResult } from "./blocks.js";
 import { renderMarkdown } from "./markdown.js";
 
 function conv() {
@@ -99,8 +100,17 @@ export function addToolCall(name, input) {
   addToolBlock(`Tool: ${name}`, JSON.stringify(input, null, 2));
 }
 
+// A block tool's result is drawn as the block itself, or as its Allow prompt.
 export function addToolResult(output, isError) {
-  addToolBlock(`Result${isError ? " (error)" : ""}`, output ?? "");
+  const block = isError ? null : parseBlockResult(output);
+  if (!block) {
+    addToolBlock(`Result${isError ? " (error)" : ""}`, output ?? "");
+    return;
+  }
+  closeOpen();
+  clearPending();
+  conv().appendChild(block.kind === "block" ? blockCard(block) : blockRequestCard(block));
+  scrollToBottom();
 }
 
 export function addNotice(text, { error = false } = {}) {
