@@ -58,7 +58,7 @@ I think we want the process to look roughly like this:
 
 - ~~**Command palette**~~: Done — Ctrl+Shift+P opens it with New Chat and the web search/fetch/offline toggles (`specs/command-palette/spec.md`). The Random words item can add its command here.
 
-- **Conversation text search** In the command palette, `//` searches inside the text of conversations, the way `/` searches chat titles.
+- ~~**Conversation text search**~~ Done — `//` in the command palette searches message text through `GET /api/search`; Enter opens the chat at the message (`specs/command-palette/spec.md`). Original note: In the command palette, `//` searches inside the text of conversations, the way `/` searches chat titles.
 
 - ~~**Keybinds**~~ Done — Alt+Up / Alt+Down work everywhere; browsers keep Ctrl+PageUp / Ctrl+PageDown for their own tabs (`specs/conversation-pane/spec.md`). Original note: Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
 

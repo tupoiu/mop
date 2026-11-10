@@ -9,6 +9,7 @@ A VSCode-style palette for quick actions. Opens with Ctrl+Shift+P.
 - Typing filters by case-insensitive substring. Up/Down move the highlight. Enter runs it. Escape or a backdrop click closes.
 - V1 commands:
   - `/ Search chats…`: puts `/` in the input (chat search, below) and stays open.
+  - `// Search in chats…`: puts `//` in the input (text search, below) and stays open.
   - New Chat
   - Toggle Web Search
   - Toggle Web Fetch
@@ -31,6 +32,22 @@ Input starting with `/` searches chat titles instead of commands. Enter opens th
 - Each result shows its last-modified time on the far right, in faint text and local time: `09:17` today, `yesterday`, `N days ago` up to 30 days, then `28 Aug`, with the year added for other years.
 - Untitled chats are excluded. A bare `/` lists every chat, untitled included, newest first.
 
+## Text search
+
+Input starting with `//` searches the text of messages. It is checked before `/`. Code: `frontend/text-search.js`, `app/snippet.py`.
+
+- Only `text` rows (user and assistant). Tool calls, tool results and errors are not searched.
+- Case-insensitive substring. `%`, `_` and `\` match literally. Case folding is ASCII-only, as SQLite `LIKE` is.
+- Under 2 characters: a hint row, `Type at least 2 characters`. No request is made.
+- Requests are debounced 150 ms. A response for an older query is dropped.
+- Each result: a snippet, about 40 characters before the first match and 80 after, whitespace collapsed, `…` on a cut side. The match is green.
+- On the far right: the chat title (short id when untitled) and the message time, in the chat search format.
+- Order: newest message first. One result per message, up to 50.
+- No hits: `No matching messages`. A failed request: `Search failed`.
+- Enter or a click opens the chat, scrolls the message to the centre and outlines it for 2 s. The outline fades, except under `prefers-reduced-motion`.
+- History rows carry `data-ord` for this.
+- The snippet is the stored text. Markdown is not rendered.
+
 ## State
 
 Web access is per page load, held in memory. Defaults: search on, fetch off (the old hardcoded behaviour).
@@ -42,3 +59,9 @@ Not persisted: the SPA shell test requires empty browser storage.
 They flow to `Backend.stream(..., web=WebAccess(search, fetch))`.
 `claude_code` adds `WebSearch` / `WebFetch` to `allowed_tools` accordingly.
 `openrouter` is text-only and ignores it.
+
+`GET /api/search?q=...&limit=50` returns `{"results": [hit, ...]}`.
+A hit is `{session_id, session_title, ord, role, created_at, snippet, match_start, match_end}`.
+`q` is trimmed. Under 2 characters returns no results, not an error. `limit` is clamped to 1..100.
+`match_start` / `match_end` count code points in `snippet`. The frontend converts them to UTF-16 offsets.
+No index or FTS table: it is a `LIKE` scan over `json_extract(content_json, '$.text')`.
