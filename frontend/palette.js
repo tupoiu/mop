@@ -67,6 +67,7 @@ const COMMANDS = [
   { label: () => "Delete Chat\u2026", keepOpen: true, when: activeSession, run: askDelete },
   {
     label: () => `Toggle Web Search (${onOff(state.web.search)})`,
+    when: () => state.webSearchAvailable,
     run: () => setWeb(!state.web.search, state.web.fetch),
   },
   {
@@ -80,7 +81,7 @@ const COMMANDS = [
     },
     run: () => {
       if (state.web.search || state.web.fetch) setWeb(false, false);
-      else setWeb(DEFAULT_WEB.search, DEFAULT_WEB.fetch);
+      else setWeb(DEFAULT_WEB.search && state.webSearchAvailable, DEFAULT_WEB.fetch);
     },
   },
   { label: () => "Add Random Words", run: () => addRandomWords(composerInput()) },

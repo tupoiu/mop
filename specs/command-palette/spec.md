@@ -60,7 +60,12 @@ Not persisted: the SPA shell test requires empty browser storage.
 `POST /api/sessions/{id}/messages` takes optional `web_search: bool = true`, `web_fetch: bool = false`.
 They flow to `Backend.stream(..., web=WebAccess(search, fetch))`.
 `claude_code` adds `WebSearch` / `WebFetch` to `allowed_tools` accordingly.
-`openrouter` is text-only and ignores it.
+`openrouter` has no web search. `GET /api/model` says so (`web_search: false`), and the
+palette then hides Toggle Web Search and the statusline never shows `search`.
+
+Web Fetch also governs the local `read_url` tool, on both backends: it is offered only
+while fetch is on. `read_url` refuses private, loopback and link-local addresses on every
+hop, so a hostile page cannot send the model to mop's own API or the local network.
 
 `GET /api/search?q=...&limit=50` returns `{"results": [hit, ...]}`.
 A hit is `{session_id, session_title, ord, role, created_at, snippet, match_start, match_end}`.

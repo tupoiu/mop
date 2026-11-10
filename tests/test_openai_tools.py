@@ -33,12 +33,12 @@ def _names(toolset: FunctionToolset) -> list[str]:
 
 
 def test_static_tools_only_without_a_context() -> None:
-    assert sorted(_names(function_toolset(None))) == ["mcp__local__echo", "mcp__local__read_url"]
+    assert _names(function_toolset(None)) == ["mcp__local__echo"]
 
 
 def test_context_adds_the_block_tools(ctx: ToolContext) -> None:
     names = _names(function_toolset(ctx))
-    assert sorted(names) == sorted(["mcp__local__echo", "mcp__local__read_url", *BLOCK_FUNCTIONS])
+    assert sorted(names) == sorted(["mcp__local__echo", *BLOCK_FUNCTIONS])
 
 
 def test_definition_shape() -> None:

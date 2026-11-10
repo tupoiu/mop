@@ -8,6 +8,8 @@ export const state = {
   sessions: [],
   // Web tools for the next turn. In memory only: resets on reload.
   web: { ...DEFAULT_WEB },
+  // False when the backend has no web search. The switch is then hidden.
+  webSearchAvailable: true,
   // Turns in flight: session id -> AbortController.
   turns: new Map(),
 };

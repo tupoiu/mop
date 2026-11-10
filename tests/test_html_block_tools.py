@@ -291,9 +291,7 @@ def test_build_registry_without_context_is_static_registry() -> None:
 
 def test_build_registry_with_context_adds_block_tools(ctx: ToolContext) -> None:
     registry = tools.build_registry(ctx)
-    assert sorted(registry.allowed_tools) == sorted(
-        ["mcp__local__echo", "mcp__local__read_url", *QUALIFIED]
-    )
+    assert sorted(registry.allowed_tools) == sorted(["mcp__local__echo", *QUALIFIED])
 
 
 def test_build_registry_skips_a_failing_builder(

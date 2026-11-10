@@ -68,6 +68,8 @@ class Backend(Protocol):
     """A model provider the app can run a turn against."""
 
     name: str
+    # Whether the Web Search switch does anything on this backend.
+    web_search: bool
 
     def stream(
         self,

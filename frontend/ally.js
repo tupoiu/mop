@@ -29,6 +29,11 @@ export async function loadModelLine() {
     return; // Statusline is informational; a failure leaves the model part blank.
   }
   modelText = `${info.backend} · ${info.model}`;
+  // An older server does not say. Assume search works, as it always did.
+  if (info.web_search === false) {
+    state.webSearchAvailable = false;
+    state.web.search = false;
+  }
   renderModelLine();
   const ally = document.getElementById("ally-model");
   if (ally) ally.textContent = info.ally_model;

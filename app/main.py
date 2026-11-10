@@ -71,6 +71,7 @@ class _ModelOut(TypedDict):
     model: str
     ally_model: str
     marked_questions: bool
+    web_search: bool
 
 
 class _MessageOut(TypedDict):
@@ -138,11 +139,13 @@ async def _create_session(request: Request, body: _CreateSessionBody | None = No
 @_api.get("/model")
 async def _get_model(request: Request) -> _ModelOut:
     settings: Settings = request.app.state.settings
+    backend = get_backend(settings)
     return _ModelOut(
         backend=settings.agent_backend,
-        model=get_backend(settings).get_model(settings),
+        model=backend.get_model(settings),
         ally_model=settings.ally_summary_model,
         marked_questions=settings.marked_questions,
+        web_search=backend.web_search,
     )
 
 

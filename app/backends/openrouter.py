@@ -309,6 +309,8 @@ def _is_number(value: Any) -> bool:
 
 class OpenRouterBackend:
     name = "openrouter"
+    # OpenRouter's web plugin is paid per result. It is not offered.
+    web_search = False
 
     def __init__(self) -> None:
         # Model slugs that rejected tools. Later turns skip tools for them.

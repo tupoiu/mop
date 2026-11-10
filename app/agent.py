@@ -111,6 +111,7 @@ async def stream_turn(
             db_path=db_path,
             session_id=session.id,
             blocks_backup_dir=settings.blocks_backup_dir,
+            web_fetch=web.fetch,
         ),
     )
     try:

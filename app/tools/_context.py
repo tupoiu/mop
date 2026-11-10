@@ -9,3 +9,5 @@ class ToolContext:
     db_path: Path
     session_id: str
     blocks_backup_dir: Path
+    # The turn's Web Fetch switch. Tools that fetch URLs are offered only when it is on.
+    web_fetch: bool = False

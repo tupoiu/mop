@@ -72,6 +72,7 @@ CLI_DEFAULT_MODEL = "CLI default"
 
 class ClaudeCodeBackend:
     name = "claude_code"
+    web_search = True
 
     def get_model(self, settings: Settings) -> str:
         return settings.anthropic_model or CLI_DEFAULT_MODEL

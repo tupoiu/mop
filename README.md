@@ -218,5 +218,6 @@ definition, so give it a Pydantic args model as below.)
 - A tool that must know which chat called it exports `build_tools(ctx: ToolContext)` instead.
   It is called once per turn. See `app/tools/html_blocks.py`.
 
-See `app/tools/echo.py` for a trivial example and `app/tools/read_url.py` for a tool that
-makes an outbound HTTP request.
+See `app/tools/echo.py` for a trivial example. `app/tools/read_url.py` makes an outbound HTTP
+request: it is built per turn, offered only while the Web Fetch switch is on, and refuses
+private addresses.

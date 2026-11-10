@@ -457,3 +457,24 @@ def test_a_tool_call_makes_a_block_live_and_in_history(page: Page, app_url: str)
     expect(card).to_have_count(1)
     expect(card.frame_locator("iframe").locator("h1")).to_have_text("Harbour clock")
     expect(page.locator(".block-card + .bubble.assistant")).to_have_text(_BLOCK_REPLY)
+
+
+def test_web_switches_match_what_the_backend_can_do(page: Page, app_url: str) -> None:
+    """openrouter has no web search. The UI must not pretend it has."""
+    page.goto(f"{app_url}/")
+    line = page.locator("#model-line")
+    expect(line).to_contain_text("offline")
+
+    page.locator("#open-palette").click()
+    page.locator("#palette-input").fill("toggle web")
+    expect(page.locator("#palette-list li")).to_have_text(["Toggle Web Fetch (off -> on)"])
+    page.keyboard.press("Enter")
+    expect(line).to_contain_text("web: fetch")
+
+    page.locator("#new-chat").click()
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/messages")) as req:
+        page.locator("#composer-input").fill("When is high water?")
+        page.locator("#composer-input").press("Enter")
+    body = json.loads(req.value.post_data or "{}")
+    assert (body["web_search"], body["web_fetch"]) == (False, True)
+    expect(page.locator("#composer-send")).to_have_text("Send")
