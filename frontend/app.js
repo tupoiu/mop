@@ -14,6 +14,7 @@ import {
 import { state } from "./state.js";
 import { isBusy, stopTurn, streamTurn } from "./stream.js";
 import { addUserBubble, watchConversationScroll } from "./transcript.js";
+import { watchVoice } from "./voice.js";
 import { addRandomWords } from "./words.js";
 
 // While the active chat is answering, the Send button is a Stop button.
@@ -66,6 +67,7 @@ async function init() {
   watchSidebarToggle();
   watchPalette();
   watchChatKeys();
+  watchVoice(submitComposer);
   await loadSessions();
   await loadModelLine();
 

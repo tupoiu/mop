@@ -675,3 +675,13 @@ button:hover { filter: brightness(1.1); }
 @media (prefers-reduced-motion: reduce) {
   .search-hit { animation: none; }
 }
+
+/* Voice mode (prototype). Red while the microphone is open. */
+#voice-toggle[data-state="listening"] {
+  color: #ff8a8a;
+  border-color: #b24a4a;
+}
+
+#voice-toggle[data-state="busy"] {
+  color: var(--match-exact);
+}

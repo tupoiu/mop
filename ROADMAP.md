@@ -38,6 +38,8 @@ I'd love a couple of chats in the database to demo these in action, too (take ca
 
 ### Responsive voice control
 
+Status: browser-only prototype built (`voice` under the composer, `specs/voice/spec.md`). Speech in, the first three sentences of the reply spoken, hands-free loop. Not built: a separate fast model for the quick answer, and voice-driven coding in a container.
+
 I'd love to be able to have responsive voice control which gives a quick answer (maybe we spin off a new thread in parallel?) and then expands on it if it's helpful. Latency for the quick answer starting of under 1-2 seconds would be ideal. It should be able to be kicked off from the chat (and use the history of that chat). Also I'd like to be able to mix it with coding (i.e. it'd be nice to be able to say "make a version of that in your container")
 
 ### Marked questions

@@ -108,6 +108,10 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
       if (type === "done") break;
       const handle = HANDLERS[type];
       if (handle) handle(data);
+      // Voice mode speaks the reply as it arrives.
+      if (type === "text") {
+        document.dispatchEvent(new CustomEvent("mop:assistant-text", { detail: data.text }));
+      }
       if (type === "error") break;
     }
   } catch (err) {
@@ -118,6 +122,7 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
     document.removeEventListener("mop:active-session", onSwitch);
     state.turns.delete(sessionId);
     onBusyChange();
+    document.dispatchEvent(new CustomEvent("mop:turn-end", { detail: sessionId }));
     if (visible()) {
       endTurn();
       if (redrawn) await selectSession(sessionId);
