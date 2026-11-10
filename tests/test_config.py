@@ -27,7 +27,6 @@ def test_load_settings_with_required_vars(monkeypatch):
 
     settings = load_settings()
 
-    assert settings.anthropic_api_key == "key"
     assert settings.conversations_db_path == Path("conversations.db")
     assert settings.anthropic_model is None
     assert settings.ally_late_window == "21:30-05:00"
@@ -78,12 +77,11 @@ def test_load_settings_missing_api_key_raises(monkeypatch):
 
 def test_settings_is_frozen():
     settings = Settings(
-        anthropic_api_key="b",
         conversations_db_path=Path("x"),
         anthropic_model=None,
     )
     with pytest.raises(FrozenInstanceError):
-        settings.anthropic_api_key = "c"  # type: ignore[misc]
+        settings.anthropic_model = "c"  # type: ignore[misc]
 
 
 def test_default_backend_is_claude_code(monkeypatch):
@@ -138,7 +136,7 @@ def test_openrouter_backend_does_not_require_anthropic_key(monkeypatch):
     monkeypatch.setenv("AGENT_BACKEND", "openrouter")
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
 
-    assert load_settings().anthropic_api_key == ""
+    assert load_settings().agent_backend == "openrouter"
 
 
 def test_unknown_backend_raises(monkeypatch):

@@ -13,7 +13,6 @@ _DEFAULT_SUMMARY_MODELS = {
 
 @dataclass(frozen=True)
 class Settings:
-    anthropic_api_key: str
     conversations_db_path: Path
     anthropic_model: str | None
     ally_late_window: str = "21:30-05:00"
@@ -51,7 +50,6 @@ def load_settings() -> Settings:
     ally_summary_model = _env("ALLY_SUMMARY_MODEL") or _DEFAULT_SUMMARY_MODELS[backend]
 
     return Settings(
-        anthropic_api_key=api_key,
         conversations_db_path=db_path,
         anthropic_model=model,
         ally_late_window=ally_late_window,

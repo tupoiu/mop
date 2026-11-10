@@ -17,7 +17,6 @@ from app.db import MessageRow
 
 def _settings(backend: str = "openrouter", **overrides: Any) -> Settings:
     base: dict[str, Any] = {
-        "anthropic_api_key": "k",
         "conversations_db_path": Path("/dev/null"),
         "anthropic_model": None,
         "agent_backend": backend,

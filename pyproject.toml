@@ -26,6 +26,7 @@ dev = [
     "deptry>=0.25.1",
     "playwright>=1.60.0",
     "import-linter>=2.16",
+    "vulture>=2.16",
 ]
 
 [build-system]
@@ -89,6 +90,13 @@ extend_exclude = ["cities-project"]
 [tool.deptry.per_rule_ignores]
 # The debug scripts are dev tooling.
 DEP004 = ["playwright"]
+
+[tool.vulture]
+paths = ["app"]
+# FastAPI registers these handlers through decorators.
+ignore_decorators = ["@_api.*", "@application.middleware"]
+# Response fields read by serialisation, not attribute access.
+ignore_names = ["uk_time", "ally_model"]
 
 [tool.mypy]
 python_version = "3.11"
