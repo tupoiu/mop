@@ -24,6 +24,7 @@ How messages are drawn, live and from history. Code: `frontend/transcript.js`,
 ## Turns
 
 - While the active chat is answering, Send is a Stop button. Stop aborts the request. The server ends the turn when it sees the disconnect.
+  Text that had streamed but whose block was not finished is stored as its own row (`"partial": true`). After a reload it is followed by a grey "Stopped." line. The same happens when a turn fails mid-reply.
 - A turn keeps running if the user switches chat. It paints only while its chat is on screen. When it ends and the chat is on screen again, the history is reloaded.
 - HTTP 409 (the chat is already answering) shows a notice instead of a raw status code.
 

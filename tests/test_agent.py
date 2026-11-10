@@ -20,11 +20,11 @@ from claude_agent_sdk import (
 from app import db, questions
 from app.agent import stream_turn
 from app.ally import AllyAnalysis
-from app.backends.base import Delta, WebAccess
+from app.backends.base import AssistantText, Completed, Delta, WebAccess
 from app.backends.claude_code import build_options
 from app.config import Settings
 from app.db import SessionRow
-from app.events import TextEvent, TopicClass
+from app.events import ErrorEvent, TextEvent, TopicClass
 
 
 @pytest.fixture(autouse=True)
@@ -334,6 +334,79 @@ async def test_backend_stream_is_closed_when_consumer_stops_early(
 
     # Nothing awaited since the close, so a GC-time finalizer cannot have run it.
     assert closed == [True]
+
+
+async def _stored(db_path: Path, session_id: str) -> list[tuple[str, dict[str, Any]]]:
+    rows = await db.list_messages(db_path, session_id)
+    return [(row.kind, json.loads(row.content_json)) for row in rows]
+
+
+async def test_stopped_turn_keeps_the_text_that_streamed(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stop closes the stream mid-block. The text already on screen must survive a reload."""
+    session = await db.create_session(db_path, title="t")
+
+    class _Backend:
+        async def stream(self, settings: Any, **kwargs: Any) -> AsyncIterator[Any]:
+            yield Delta(text="Done part. ")
+            yield AssistantText(text="Done part. ")
+            yield Delta(text="Half a ")
+            yield Delta(text="sentence")
+            yield Delta(text=" never read")
+
+    monkeypatch.setattr("app.backends.get_backend", lambda settings: _Backend())
+
+    seen = 0
+    async with aclosing(stream_turn(_settings(), db_path, session, "hi")) as events:
+        async for event in events:
+            seen += isinstance(event, TextEvent)
+            if seen == 3:
+                break
+
+    assert await _stored(db_path, session.id) == [
+        ("text", {"text": "Done part. "}),
+        ("text", {"text": "Half a sentence", "partial": True}),
+    ]
+
+
+async def test_error_mid_block_stores_the_partial_text_before_the_error(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+
+    class _Backend:
+        async def stream(self, settings: Any, **kwargs: Any) -> AsyncIterator[Any]:
+            yield Delta(text="So far so")
+            raise RuntimeError("provider went away")
+
+    monkeypatch.setattr("app.backends.get_backend", lambda settings: _Backend())
+
+    events = [e async for e in stream_turn(_settings(), db_path, session, "hi")]
+
+    assert isinstance(events[-1], ErrorEvent)
+    assert await _stored(db_path, session.id) == [
+        ("text", {"text": "So far so", "partial": True}),
+        ("error", {"message": "provider went away"}),
+    ]
+
+
+async def test_completed_turn_stores_no_partial_row(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+
+    class _Backend:
+        async def stream(self, settings: Any, **kwargs: Any) -> AsyncIterator[Any]:
+            yield Delta(text="All of it.")
+            yield AssistantText(text="All of it.")
+            yield Completed(session_id="sdk")
+
+    monkeypatch.setattr("app.backends.get_backend", lambda settings: _Backend())
+
+    [_ async for _ in stream_turn(_settings(), db_path, session, "hi")]
+
+    assert await _stored(db_path, session.id) == [("text", {"text": "All of it."})]
 
 
 async def test_subsequent_turn_touches_session_without_overwriting_sdk_id(

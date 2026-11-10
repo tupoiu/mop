@@ -88,6 +88,21 @@ async def stream_turn(
     sdk_session_id_persisted = session.sdk_session_id is not None
 
     streamed_any_text = False
+    # Text streamed to the browser that no stored row covers yet.
+    unsaved: list[str] = []
+
+    async def save_partial() -> None:
+        """Store text that streamed but whose block never completed (Stop, disconnect, error)."""
+        text = "".join(unsaved)
+        unsaved.clear()
+        if text.strip():
+            await db.append_message(
+                db_path,
+                session_id=session.id,
+                role="assistant",
+                kind="text",
+                content_json=json.dumps({"text": text, "partial": True}),
+            )
 
     # Emit metrics first so the panel reflects the just-sent user message
     # (already persisted by the caller) before the assistant reply completes.
@@ -118,8 +133,10 @@ async def stream_turn(
         async for event in backend_events:
             if isinstance(event, Delta):
                 streamed_any_text = True
+                unsaved.append(event.text)
                 yield TextEvent(text=event.text, message_ord=0)
             elif isinstance(event, AssistantText):
+                unsaved.clear()
                 row = await db.append_message(
                     db_path,
                     session_id=session.id,
@@ -208,6 +225,8 @@ async def stream_turn(
                 return
     except Exception as exc:
         logger.exception("agent stream failed for session %s", session.id)
+        # The partial reply comes before the error row, as it did on screen.
+        await save_partial()
         await db.append_message(
             db_path,
             session_id=session.id,
@@ -230,3 +249,5 @@ async def stream_turn(
                 logger.debug("ally analysis task failed during cleanup", exc_info=True)
         # Close the backend stream now, not at GC.
         await backend_events.aclose()
+        # Shielded: a disconnect may cancel this task, and the write must still land.
+        await asyncio.shield(save_partial())

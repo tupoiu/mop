@@ -167,7 +167,7 @@ function parseContent(msg) {
 // Rows are keyed on kind first. A tool_result has role "user" but is not a user bubble.
 export function renderHistory(messages) {
   clearTranscript();
-  for (const msg of messages) {
+  for (const [i, msg] of messages.entries()) {
     const rowsBefore = conv().childElementCount;
     const content = parseContent(msg);
     if (msg.kind === "tool_call") addToolCall(content.name, content.input);
@@ -179,6 +179,8 @@ export function renderHistory(messages) {
     if (msg.kind === "text" && msg.role === "assistant") closeOpen();
     // Text search finds the row by its ord. Empty text adds no row.
     if (conv().childElementCount > rowsBefore) conv().lastElementChild.dataset.ord = msg.ord;
+    // A reply that was stopped mid-sentence says so. An error row says it better.
+    if (content.partial && messages[i + 1]?.kind !== "error") addNotice("Stopped.");
   }
   endTurn();
   scrollToBottom({ force: true });
