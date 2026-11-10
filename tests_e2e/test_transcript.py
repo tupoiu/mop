@@ -134,3 +134,17 @@ def test_changing_the_hash_opens_that_chat(page: Page, stub_url: str) -> None:
     page.evaluate(f"() => {{ location.hash = '{HISTORY_SESSION_ID}'; }}")
     expect(page.locator("#session-list li.active")).to_have_text("Stored history")
     expect(page.locator(".bubble.user")).to_have_text(["look it up"])
+
+
+def test_deleting_a_busy_chat_explains_itself(page: Page, stub_url: str) -> None:
+    """The stub has no delete route, like a server that refuses. The user must be told."""
+    page.goto(f"{stub_url}/")
+    page.locator("#session-list li", has_text="Stored history").click()
+    page.locator("#open-palette").click()
+    page.locator("#palette-input").fill("delete chat")
+    page.keyboard.press("Enter")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+
+    expect(page.locator(".notice.error").last).to_contain_text("Could not delete the chat")
+    expect(page.locator("#session-list li", has_text="Stored history")).to_have_count(1)

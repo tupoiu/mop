@@ -13,6 +13,7 @@ import {
 } from "./sessions.js";
 import { DEFAULT_WEB, state } from "./state.js";
 import { createTextSearch, MIN_QUERY, snippetMatch, textQuery } from "./text-search.js";
+import { addNotice } from "./transcript.js";
 import { addRandomWords } from "./words.js";
 
 function composerInput() {
@@ -138,7 +139,12 @@ function askDelete() {
       {
         label: () => `Delete \u201c${sessionLabel(session)}\u201d and its messages`,
         hint: "cannot be undone",
-        run: () => deleteSession(session.id),
+        run: () =>
+          deleteSession(session.id).catch(() =>
+            addNotice("Could not delete the chat. If it is still answering, stop it first.", {
+              error: true,
+            }),
+          ),
       },
     ],
   });
