@@ -84,6 +84,8 @@ def app_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         "CONVERSATIONS_DB_PATH": str(data_dir / "conversations.db"),
         "BLOCKS_BACKUP_DIR": str(data_dir / "block-backups"),
         "MARKED_QUESTIONS": "on",
+        # Check-ins depend on the time of day and would hold Send.
+        "ALLY_CHECKINS": "off",
     }
     saved = {key: os.environ.get(key) for key in env}
     os.environ.update(env)
