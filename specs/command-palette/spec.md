@@ -83,7 +83,10 @@ A command can take over the input and the list until it is done. Escape leaves.
 - Delete Chat…: two rows, Cancel first, so a stray Enter does not delete.
   `DELETE /api/sessions/{id}` removes the chat and its messages. It is refused with 409 while
   the chat is answering. Blocks made in the chat stay, with their permalinks.
-- Both are listed only when a chat is open.
+- Set Model for This Chat…: the input starts with the chat's model id. Rows, in order: the
+  typed id, the `MODEL_CHOICES` shortlist filtered by the typed text, and "Use the default"
+  when the chat has its own model. The statusline shows the open chat's model.
+- All three are listed only when a chat is open.
 
 ## Blocks list
 

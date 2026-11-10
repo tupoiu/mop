@@ -29,6 +29,7 @@ from app.config import Settings, load_settings
 from app.db import (
     Kind,
     Role,
+    SessionRow,
     append_message,
     create_session,
     delete_session,
@@ -37,6 +38,7 @@ from app.db import (
     list_messages,
     list_sessions,
     search_messages,
+    update_session_model,
     update_session_title,
 )
 from app.events import serialize
@@ -64,6 +66,17 @@ class _SessionOut(TypedDict):
     title: str | None
     created_at: str
     updated_at: str
+    model: str | None
+
+
+def _session_out(row: SessionRow) -> _SessionOut:
+    return _SessionOut(
+        id=row.id,
+        title=row.title,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        model=row.model,
+    )
 
 
 class _ModelOut(TypedDict):
@@ -72,6 +85,7 @@ class _ModelOut(TypedDict):
     ally_model: str
     marked_questions: bool
     web_search: bool
+    model_choices: list[str]
 
 
 class _MessageOut(TypedDict):
@@ -101,17 +115,32 @@ class _SearchHitOut(TypedDict):
 
 
 _TITLE_MAX_CHARS = 120
+_MODEL_MAX_CHARS = 200
 
 
 class _CreateSessionBody(BaseModel):
     title: str | None = None
 
 
-class _RenameSessionBody(BaseModel):
-    title: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=1, max_length=_TITLE_MAX_CHARS),
-    ]
+class _UpdateSessionBody(BaseModel):
+    """Fields left out stay as they are. An empty ``model`` returns to the default."""
+
+    title: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=_TITLE_MAX_CHARS),
+        ]
+        | None
+    ) = None
+    model: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, max_length=_MODEL_MAX_CHARS, pattern=r"^[\w.:/@+-]*$"
+            ),
+        ]
+        | None
+    ) = None
 
 
 class _SendMessageBody(BaseModel):
@@ -131,9 +160,7 @@ _api = APIRouter(prefix="/api")
 async def _create_session(request: Request, body: _CreateSessionBody | None = None) -> _SessionOut:
     db = request.app.state.settings.conversations_db_path
     row = await create_session(db, title=body.title if body else None)
-    return _SessionOut(
-        id=row.id, title=row.title, created_at=row.created_at, updated_at=row.updated_at
-    )
+    return _session_out(row)
 
 
 @_api.get("/model")
@@ -146,6 +173,7 @@ async def _get_model(request: Request) -> _ModelOut:
         ally_model=settings.ally_summary_model,
         marked_questions=settings.marked_questions,
         web_search=backend.web_search,
+        model_choices=list(settings.model_choices),
     )
 
 
@@ -155,26 +183,27 @@ async def _list_sessions(request: Request) -> dict[str, list[_SessionOut]]:
     rows = await list_sessions(db)
     return {
         "sessions": [
-            _SessionOut(id=r.id, title=r.title, created_at=r.created_at, updated_at=r.updated_at)
+            _session_out(r)
             for r in rows
         ]
     }
 
 
 @_api.patch("/sessions/{session_id}")
-async def _rename_session(
-    request: Request, session_id: str, body: _RenameSessionBody
+async def _update_session(
+    request: Request, session_id: str, body: _UpdateSessionBody
 ) -> _SessionOut:
     db = request.app.state.settings.conversations_db_path
     if await get_session(db, session_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
-    await update_session_title(db, session_id, body.title)
+    if body.title is not None:
+        await update_session_title(db, session_id, body.title)
+    if body.model is not None:
+        await update_session_model(db, session_id, body.model or None)
     row = await get_session(db, session_id)
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
-    return _SessionOut(
-        id=row.id, title=row.title, created_at=row.created_at, updated_at=row.updated_at
-    )
+    return _session_out(row)
 
 
 @_api.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)

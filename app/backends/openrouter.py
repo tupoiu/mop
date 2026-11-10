@@ -7,7 +7,7 @@ state, so every turn replays the stored transcript.
 import json
 import logging
 from collections.abc import AsyncGenerator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, TypedDict, TypeGuard
 
 import httpx
@@ -318,6 +318,9 @@ class OpenRouterBackend:
 
     def get_model(self, settings: Settings) -> str:
         return settings.openrouter_model
+
+    def with_model(self, settings: Settings, model: str) -> Settings:
+        return replace(settings, openrouter_model=model)
 
     def _headers(self, settings: Settings) -> dict[str, str]:
         return {

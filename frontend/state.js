@@ -10,6 +10,10 @@ export const state = {
   web: { ...DEFAULT_WEB },
   // False when the backend has no web search. The switch is then hidden.
   webSearchAvailable: true,
+  // From /api/model: the backend, its default model, and the picker's shortlist.
+  backend: "",
+  defaultModel: "",
+  modelChoices: [],
   // Turns in flight: session id -> AbortController.
   turns: new Map(),
 };

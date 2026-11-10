@@ -1,6 +1,6 @@
 // The chat list, the active chat, and the mobile sidebar drawer.
 
-import { resetAllyPanel, showUsage } from "./ally.js";
+import { renderModelLine, resetAllyPanel, showUsage } from "./ally.js";
 import { api } from "./api.js";
 import { drawQuestions, fetchQuestions } from "./questions.js";
 import { state } from "./state.js";
@@ -46,6 +46,8 @@ export async function loadSessions() {
     list.appendChild(li);
   }
   markActive();
+  // The statusline names the open chat's model, which lives in this list.
+  renderModelLine();
 }
 
 const REVEAL_MS = 2000;
@@ -109,6 +111,12 @@ export async function newChat() {
 
 export async function renameSession(sessionId, title) {
   await api("PATCH", `/api/sessions/${sessionId}`, { title });
+  await loadSessions();
+}
+
+// An empty model returns the chat to the backend's default.
+export async function setSessionModel(sessionId, model) {
+  await api("PATCH", `/api/sessions/${sessionId}`, { model });
   await loadSessions();
 }
 

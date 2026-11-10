@@ -5,7 +5,12 @@ import { state } from "./state.js";
 
 // --- Model statusline ---
 
-let modelText = "";
+// The open chat's own model, or the backend's default.
+function modelText() {
+  if (!state.backend) return "";
+  const chat = state.sessions.find((s) => s.id === state.activeSessionId);
+  return `${state.backend} · ${chat?.model || state.defaultModel}`;
+}
 
 function webLabel() {
   const on = [];
@@ -17,7 +22,7 @@ function webLabel() {
 export function renderModelLine() {
   const line = document.getElementById("model-line");
   if (!line) return;
-  line.textContent = [modelText, usageText, webLabel()].filter(Boolean).join(" · ");
+  line.textContent = [modelText(), usageText, webLabel()].filter(Boolean).join(" · ");
 }
 
 // --- Token use of the last turn ---
@@ -53,7 +58,9 @@ export async function loadModelLine() {
   } catch {
     return; // Statusline is informational; a failure leaves the model part blank.
   }
-  modelText = `${info.backend} · ${info.model}`;
+  state.backend = info.backend;
+  state.defaultModel = info.model;
+  state.modelChoices = info.model_choices ?? [];
   // An older server does not say. Assume search works, as it always did.
   if (info.web_search === false) {
     state.webSearchAvailable = false;

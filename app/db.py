@@ -31,6 +31,8 @@ class SessionRow:
     sdk_session_id: str | None
     created_at: str
     updated_at: str
+    # The model this chat uses. None means the backend's configured default.
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     title           TEXT,
     sdk_session_id  TEXT,
     created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL
+    updated_at      TEXT NOT NULL,
+    model           TEXT
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -77,12 +80,30 @@ async def _connect(path: Path) -> AsyncIterator[aiosqlite.Connection]:
         yield conn
 
 
+_SESSION_COLUMNS = "id, title, sdk_session_id, created_at, updated_at, model"
+
+
+def _session_row(r: aiosqlite.Row) -> SessionRow:
+    return SessionRow(
+        id=r[0], title=r[1], sdk_session_id=r[2], created_at=r[3], updated_at=r[4], model=r[5]
+    )
+
+
+async def _add_missing_columns(conn: aiosqlite.Connection) -> None:
+    """Bring a database made by an older version up to the current tables."""
+    cursor = await conn.execute("PRAGMA table_info(sessions)")
+    columns = {row[1] for row in await cursor.fetchall()}
+    if "model" not in columns:
+        await conn.execute("ALTER TABLE sessions ADD COLUMN model TEXT")
+
+
 async def init_db(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(path) as conn:
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute("PRAGMA foreign_keys=ON")
         await conn.executescript(_SCHEMA)
+        await _add_missing_columns(conn)
         await conn.executescript(BLOCKS_SCHEMA)
         await conn.executescript(CHECKINS_SCHEMA)
         await conn.executescript(QUESTIONS_SCHEMA)
@@ -111,38 +132,20 @@ async def create_session(path: Path, *, title: str | None = None) -> SessionRow:
 async def get_session(path: Path, session_id: str) -> SessionRow | None:
     async with _connect(path) as conn:
         cursor = await conn.execute(
-            "SELECT id, title, sdk_session_id, created_at, updated_at FROM sessions WHERE id = ?",
+            f"SELECT {_SESSION_COLUMNS} FROM sessions WHERE id = ?",
             (session_id,),
         )
         row = await cursor.fetchone()
-    if row is None:
-        return None
-    return SessionRow(
-        id=row[0],
-        title=row[1],
-        sdk_session_id=row[2],
-        created_at=row[3],
-        updated_at=row[4],
-    )
+    return None if row is None else _session_row(row)
 
 
 async def list_sessions(path: Path) -> list[SessionRow]:
     async with _connect(path) as conn:
         cursor = await conn.execute(
-            "SELECT id, title, sdk_session_id, created_at, updated_at "
-            "FROM sessions ORDER BY updated_at DESC"
+            f"SELECT {_SESSION_COLUMNS} FROM sessions ORDER BY updated_at DESC"
         )
         rows = await cursor.fetchall()
-    return [
-        SessionRow(
-            id=r[0],
-            title=r[1],
-            sdk_session_id=r[2],
-            created_at=r[3],
-            updated_at=r[4],
-        )
-        for r in rows
-    ]
+    return [_session_row(r) for r in rows]
 
 
 async def update_session_sdk_id(path: Path, session_id: str, sdk_session_id: str) -> None:
@@ -151,6 +154,13 @@ async def update_session_sdk_id(path: Path, session_id: str, sdk_session_id: str
             "UPDATE sessions SET sdk_session_id = ?, updated_at = ? WHERE id = ?",
             (sdk_session_id, _now(), session_id),
         )
+        await conn.commit()
+
+
+async def update_session_model(path: Path, session_id: str, model: str | None) -> None:
+    """Set the chat's model. None returns it to the backend's default."""
+    async with _connect(path) as conn:
+        await conn.execute("UPDATE sessions SET model = ? WHERE id = ?", (model, session_id))
         await conn.commit()
 
 

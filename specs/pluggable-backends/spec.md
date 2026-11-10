@@ -81,6 +81,23 @@ so later turns skip tools silently.
 `web` flags are ignored on this backend. `complete()` (the ally side-model) is
 tool-free.
 
+## Per-chat model
+
+A chat can run on its own model. The backend stays global.
+
+- `sessions.model` holds the model id, or NULL for the backend's configured default.
+  A database from before the column gets it at startup (`ALTER TABLE … ADD COLUMN`).
+- `PATCH /api/sessions/{id}` takes an optional `model`. An empty string clears it.
+  Ids are 200 characters at most, from letters, digits and `. _ : / @ + -`.
+- The turn runs on `backend.with_model(settings, model)`: a copy of the settings whose chat
+  model is replaced. Everything downstream sees it, the marked question included.
+  The ally side model does not change.
+- The id is not checked against the provider. A wrong id fails the next turn with the
+  provider's own error.
+- `MODEL_CHOICES` (comma-separated) is the picker's shortlist. `GET /api/model` returns it
+  as `model_choices`. The palette command and the statusline are in
+  `specs/command-palette/spec.md`.
+
 ## Configuration
 
 | Variable | Default | Notes |

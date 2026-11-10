@@ -7,6 +7,7 @@ import {
   deleteSession,
   newChat,
   renameSession,
+  setSessionModel,
   selectSession,
   sessionLabel,
   stepSession,
@@ -65,6 +66,7 @@ const COMMANDS = [
   { label: () => "New Chat", run: newChat },
   { label: () => "Rename Chat\u2026", keepOpen: true, when: activeSession, run: askNewTitle },
   { label: () => "Delete Chat\u2026", keepOpen: true, when: activeSession, run: askDelete },
+  { label: () => "Set Model for This Chat\u2026", keepOpen: true, when: activeSession, run: askModel },
   {
     label: () => `Toggle Web Search (${onOff(state.web.search)})`,
     when: () => state.webSearchAvailable,
@@ -126,6 +128,37 @@ function askNewTitle() {
       return [
         { label: () => `Rename to \u201c${title}\u201d`, run: () => renameSession(session.id, title) },
       ];
+    },
+  });
+}
+
+// The typed id comes first, then the shortlist, then the way back to the default.
+function askModel() {
+  const session = activeSession();
+  const use = (model) => () =>
+    setSessionModel(session.id, model).catch(() =>
+      addNotice("Could not set the model. Check the id.", { error: true }),
+    );
+  enterView({
+    placeholder: `Model id for this chat (default: ${state.defaultModel})`,
+    initial: session.model ?? "",
+    items: (text) => {
+      const typed = text.trim();
+      const rows = [];
+      if (typed && typed !== session.model) {
+        rows.push({ label: () => `Use “${typed}” for this chat`, run: use(typed) });
+      }
+      for (const choice of state.modelChoices) {
+        if (choice === typed || !choice.toLowerCase().includes(typed.toLowerCase())) continue;
+        rows.push({ label: () => choice, hint: "shortlist", run: use(choice) });
+      }
+      if (session.model) {
+        rows.push({ label: () => `Use the default (${state.defaultModel})`, run: use("") });
+      }
+      if (!rows.length) {
+        rows.push({ label: () => "Type a model id, then press Enter", keepOpen: true, run: () => {} });
+      }
+      return rows;
     },
   });
 }

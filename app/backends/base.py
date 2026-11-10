@@ -111,3 +111,7 @@ class Backend(Protocol):
     def get_model(self, settings: Settings) -> str:
         """The model id this backend uses for a chat turn, for display."""
         ...
+
+    def with_model(self, settings: Settings, model: str) -> Settings:
+        """A copy of the settings whose chat model is ``model``."""
+        ...

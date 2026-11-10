@@ -85,6 +85,9 @@ async def stream_turn(
     web: WebAccess = DEFAULT_WEB,
 ) -> AsyncGenerator[SSEEvent, None]:
     backend = backends.get_backend(settings)
+    if session.model:
+        # Everything below, the marked question included, uses the chat's own model.
+        settings = backend.with_model(settings, session.model)
     sdk_session_id_persisted = session.sdk_session_id is not None
 
     streamed_any_text = False

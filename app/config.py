@@ -29,6 +29,8 @@ class Settings:
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     blocks_backup_dir: Path = Path("block-backups")
     ally_checkins: bool = True
+    # Model ids offered by the per-chat model picker. Any other id can be typed.
+    model_choices: tuple[str, ...] = ()
     marked_questions: bool = False
 
 
@@ -88,5 +90,6 @@ def load_settings() -> Settings:
         openrouter_base_url=_env_or_default("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
         blocks_backup_dir=Path(_env_or_default("BLOCKS_BACKUP_DIR", "block-backups")),
         ally_checkins=_env_switch("ALLY_CHECKINS", default=True),
+        model_choices=tuple(m.strip() for m in _env("MODEL_CHOICES").split(",") if m.strip()),
         marked_questions=_env_switch("MARKED_QUESTIONS", default=False),
     )

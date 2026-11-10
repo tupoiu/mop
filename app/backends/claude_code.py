@@ -5,6 +5,7 @@ so the stored transcript is not replayed.
 """
 
 from collections.abc import AsyncGenerator
+from dataclasses import replace
 from typing import Any
 
 from claude_agent_sdk import (
@@ -76,6 +77,9 @@ class ClaudeCodeBackend:
 
     def get_model(self, settings: Settings) -> str:
         return settings.anthropic_model or CLI_DEFAULT_MODEL
+
+    def with_model(self, settings: Settings, model: str) -> Settings:
+        return replace(settings, anthropic_model=model)
 
     async def stream(
         self,

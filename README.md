@@ -153,6 +153,7 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 | `OPENROUTER_MODEL` | No | `anthropic/claude-sonnet-4.5` | OpenRouter model slug. |
 | `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` | OpenRouter API base URL. |
 | `CONVERSATIONS_DB_PATH` | No | `./conversations.db` | Path to the SQLite conversation store. Override to point at a mounted volume in hosted environments. |
+| `MODEL_CHOICES` | No | — | Comma-separated model ids offered by `Set Model for This Chat…` in the palette. Any other id can still be typed. |
 | `ALLY_CHECKINS` | No | `on` | `on` or `off`. The Ally asks one leading question at certain times of day and blocks Send until it is acknowledged. See `specs/ally-checkins/spec.md`. |
 | `BLOCKS_BACKUP_DIR` | No | `./block-backups` | Where every HTML block version is also written as gzip. `scripts/restore_blocks.py` rebuilds the block tables from it. |
 | `MARKED_QUESTIONS` | No | `off` | `on`: at a natural pause in a technical chat, ask one small question the user can answer and have marked. Each question costs one call to the chat's model. See `specs/marked-questions/spec.md`. |
