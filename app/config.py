@@ -31,6 +31,8 @@ class Settings:
     ally_checkins: bool = True
     # Model ids offered by the per-chat model picker. Any other id can be typed.
     model_choices: tuple[str, ...] = ()
+    # A text file sent as the system prompt of every chat turn. None sends no system prompt.
+    system_prompt_file: Path | None = None
     marked_questions: bool = False
 
 
@@ -91,5 +93,8 @@ def load_settings() -> Settings:
         blocks_backup_dir=Path(_env_or_default("BLOCKS_BACKUP_DIR", "block-backups")),
         ally_checkins=_env_switch("ALLY_CHECKINS", default=True),
         model_choices=tuple(m.strip() for m in _env("MODEL_CHOICES").split(",") if m.strip()),
+        system_prompt_file=Path(prompt_file)
+        if (prompt_file := _env("SYSTEM_PROMPT_FILE"))
+        else None,
         marked_questions=_env_switch("MARKED_QUESTIONS", default=False),
     )

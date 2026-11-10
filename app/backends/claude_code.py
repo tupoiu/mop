@@ -33,6 +33,7 @@ from app.backends.base import (
 )
 from app.config import Settings
 from app.db import MessageRow
+from app.system_prompt import read_system_prompt
 from app.tools._context import ToolContext
 
 
@@ -50,6 +51,7 @@ def build_options(
         resume=sdk_session_id,
         model=settings.anthropic_model,
         include_partial_messages=True,
+        system_prompt=read_system_prompt(settings.system_prompt_file),
     )
 
 
@@ -149,6 +151,7 @@ def build_fork_options(settings: Settings, resume_id: str) -> ClaudeAgentOptions
         tools=[],
         max_turns=1,
         model=settings.anthropic_model,
+        system_prompt=read_system_prompt(settings.system_prompt_file),
     )
 
 

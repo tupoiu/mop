@@ -192,7 +192,7 @@ layers = [
     "backends",
     "tools | db | config",
     "questions",
-    "events | blocks | checkins | snippet",
+    "events | blocks | checkins | snippet | system_prompt",
 ]
 # A new module must be given a layer.
 exhaustive = true

@@ -24,6 +24,7 @@ from app.backends.base import (
 )
 from app.config import Settings
 from app.db import MessageRow, Role, message_text
+from app.system_prompt import read_system_prompt
 from app.tools._context import ToolContext
 from app.tools._openai import FunctionToolset, function_toolset, parse_arguments
 
@@ -43,7 +44,7 @@ TOOL_LIMIT_MESSAGE = (
 
 
 class _ChatMessage(TypedDict):
-    role: Role
+    role: Role | Literal["system"]
     content: str
 
 
@@ -207,7 +208,11 @@ def _is_assistant_text(message: _Message) -> TypeGuard[_ChatMessage]:
 
 
 def build_messages(
-    history: list[MessageRow], prompt: str, *, with_tools: bool = False
+    history: list[MessageRow],
+    prompt: str,
+    *,
+    with_tools: bool = False,
+    system: str | None = None,
 ) -> list[_Message]:
     """Replay the stored transcript as OpenAI-style chat messages.
 
@@ -226,6 +231,9 @@ def build_messages(
     messages = [message for unit in reversed(kept) for message in unit]
     if not messages or messages[-1] != _ChatMessage(role="user", content=prompt):
         messages.append(_ChatMessage(role="user", content=prompt))
+    if system:
+        # Not part of the stored history. It leads every request.
+        messages.insert(0, _ChatMessage(role="system", content=system))
     return messages
 
 
@@ -377,7 +385,8 @@ class OpenRouterBackend:
         model = settings.openrouter_model
         toolset = function_toolset(tool_context)
         use_tools = bool(toolset.definitions) and model not in self._no_tool_models
-        messages = build_messages(history, prompt, with_tools=use_tools)
+        system = read_system_prompt(settings.system_prompt_file)
+        messages = build_messages(history, prompt, with_tools=use_tools, system=system)
         completion_id = resume_id or ""
         usage: dict[str, Any] = {}
 
@@ -401,7 +410,7 @@ class OpenRouterBackend:
                     logger.warning("model %s does not support tools; retrying without", model)
                     self._no_tool_models.add(model)
                     use_tools = False
-                    messages = build_messages(history, prompt)
+                    messages = build_messages(history, prompt, system=system)
                     body.pop("tools")
                     body["messages"] = messages
                     round_ = _Round()
@@ -472,8 +481,9 @@ class OpenRouterBackend:
         resume_id: str | None,
     ) -> str:
         # Stateless: the fork is the replayed transcript plus the prompt.
+        system = read_system_prompt(settings.system_prompt_file)
         return await self._reply_text(
-            settings, settings.openrouter_model, build_messages(history, prompt)
+            settings, settings.openrouter_model, build_messages(history, prompt, system=system)
         )
 
     async def _reply_text(
