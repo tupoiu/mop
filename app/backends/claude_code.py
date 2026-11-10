@@ -120,8 +120,36 @@ class ClaudeCodeBackend:
                 return
 
     async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
-        chunks: list[str] = []
-        async for message in query(prompt=prompt, options=ClaudeAgentOptions(model=model)):
-            if isinstance(message, AssistantMessage):
-                chunks.extend(b.text for b in message.content if isinstance(b, TextBlock))
-        return "".join(chunks)
+        return await _reply_text(prompt, ClaudeAgentOptions(model=model))
+
+    async def ask_fork(
+        self,
+        settings: Settings,
+        *,
+        prompt: str,
+        history: list[MessageRow],
+        resume_id: str | None,
+    ) -> str:
+        # The CLI holds the transcript, so ``history`` is not replayed.
+        if resume_id is None:
+            raise ValueError("ask_fork needs a session to fork")
+        return await _reply_text(prompt, build_fork_options(settings, resume_id))
+
+
+def build_fork_options(settings: Settings, resume_id: str) -> ClaudeAgentOptions:
+    """A one-turn fork of the session. ``tools=[]`` turns off every built-in tool."""
+    return ClaudeAgentOptions(
+        resume=resume_id,
+        fork_session=True,
+        tools=[],
+        max_turns=1,
+        model=settings.anthropic_model,
+    )
+
+
+async def _reply_text(prompt: str, options: ClaudeAgentOptions) -> str:
+    chunks: list[str] = []
+    async for message in query(prompt=prompt, options=options):
+        if isinstance(message, AssistantMessage):
+            chunks.extend(b.text for b in message.content if isinstance(b, TextBlock))
+    return "".join(chunks)

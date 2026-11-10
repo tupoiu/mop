@@ -111,6 +111,7 @@ ignore_names = [
     "parameters",
     "tool_calls",
     "tool_call_id",
+    "PARTLY",
 ]
 
 [tool.mypy]
@@ -186,11 +187,12 @@ type = "layers"
 containers = ["app"]
 layers = [
     "main",
-    "block_routes | checkin_routes | agent",
+    "block_routes | checkin_routes | question_routes | agent",
     "ally",
     "backends",
-    "tools | db | events | config",
-    "blocks | checkins | snippet",
+    "tools | db | config",
+    "questions",
+    "events | blocks | checkins | snippet",
 ]
 # A new module must be given a layer.
 exhaustive = true

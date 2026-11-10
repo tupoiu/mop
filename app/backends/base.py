@@ -92,6 +92,20 @@ class Backend(Protocol):
         """Single non-streaming completion. Used by the ally side-model."""
         ...
 
+    async def ask_fork(
+        self,
+        settings: Settings,
+        *,
+        prompt: str,
+        history: list[MessageRow],
+        resume_id: str | None,
+    ) -> str:
+        """One reply from the chat's model on a fork of the chat. No tools.
+
+        The chat's own session and stored history are left untouched.
+        """
+        ...
+
     def get_model(self, settings: Settings) -> str:
         """The model id this backend uses for a chat turn, for display."""
         ...

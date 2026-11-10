@@ -68,7 +68,12 @@ def test_done_event_roundtrip():
     raw = serialize(DoneEvent(session_id="abc", usage={"input_tokens": 10}, is_error=False))
     kind, data, _ = _parse_frame(raw)
     assert kind == "done"
-    assert data == {"session_id": "abc", "usage": {"input_tokens": 10}, "is_error": False}
+    assert data == {
+        "session_id": "abc",
+        "usage": {"input_tokens": 10},
+        "is_error": False,
+        "question_pending": False,
+    }
 
 
 def test_error_event_roundtrip():

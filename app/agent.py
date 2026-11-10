@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any, TypedDict
 
-from app import ally, backends, db
+from app import ally, backends, db, questions
 from app.backends.base import (
     DEFAULT_WEB,
     AssistantText,
@@ -16,7 +16,7 @@ from app.backends.base import (
     WebAccess,
 )
 from app.config import Settings
-from app.db import SessionRow
+from app.db import MessageRow, SessionRow
 from app.events import (
     DoneEvent,
     ErrorEvent,
@@ -45,6 +45,36 @@ class _ToolResultPayload(TypedDict):
     tool_use_id: str
     output: str
     is_error: bool
+
+
+async def _start_question(
+    settings: Settings,
+    db_path: Path,
+    session_id: str,
+    completed: Completed,
+    analysis: ally.AllyAnalysis,
+    messages: list[MessageRow],
+) -> bool:
+    """Start writing a marked question when gate, breakpoint and pace pass. Never raises."""
+    if completed.is_error or not messages:
+        return False
+    if not (questions.gate(analysis.classification) and analysis.breakpoint):
+        return False
+    try:
+        if not await questions.may_ask(db_path, session_id):
+            return False
+        backend = backends.get_backend(settings)
+
+        async def ask(prompt: str) -> str:
+            return await backend.ask_fork(
+                settings, prompt=prompt, history=messages, resume_id=completed.session_id
+            )
+
+        questions.start_writing(ask, db_path, session_id=session_id, after_ord=messages[-1].ord)
+    except Exception:
+        logger.warning("marked question not started session=%s", session_id, exc_info=True)
+        return False
+    return True
 
 
 async def stream_turn(
@@ -164,11 +194,15 @@ async def stream_turn(
 
                 # Recompute over the updated history (now includes the reply).
                 updated = await db.list_messages(db_path, session.id)
+                question_pending = settings.marked_questions and await _start_question(
+                    settings, db_path, session.id, event, analysis, updated
+                )
                 yield ally.summary_event(updated, analysis, window)
                 yield DoneEvent(
                     session_id=event.session_id,
                     usage=event.usage,
                     is_error=event.is_error,
+                    question_pending=question_pending,
                 )
                 return
     except Exception as exc:

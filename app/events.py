@@ -43,6 +43,8 @@ class DoneEvent:
     session_id: str
     usage: dict[str, Any]
     is_error: bool
+    # A marked question is being written for this chat.
+    question_pending: bool = False
     kind: Literal["done"] = "done"
 
 

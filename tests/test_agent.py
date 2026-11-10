@@ -17,7 +17,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from app import db
+from app import db, questions
 from app.agent import stream_turn
 from app.ally import AllyAnalysis
 from app.backends.base import Delta, WebAccess
@@ -508,3 +508,135 @@ async def test_analysis_timeout_falls_back_to_placeholder(
     # No orphaned side-model task should survive the turn.
     pending = [t for t in asyncio.all_tasks() if not t.done()]
     assert all(t is asyncio.current_task() for t in pending)
+
+
+# ----- marked questions (specs/marked-questions/spec.md) -----
+
+_QUESTION_JSON = json.dumps(
+    {"question": "Q?", "options": ["a", "b"], "answer": "a", "explanation": "Because."}
+)
+
+
+def _question_settings(on: bool) -> Settings:
+    return Settings(
+        conversations_db_path=Path("/dev/null"),
+        anthropic_model=None,
+        marked_questions=on,
+    )
+
+
+def _patch_analysis(
+    monkeypatch: pytest.MonkeyPatch, classification: TopicClass, breakpoint: bool
+) -> None:
+    async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
+        return AllyAnalysis(topic="t", classification=classification, breakpoint=breakpoint)
+
+    monkeypatch.setattr("app.ally.analyze", fake_analyze)
+
+
+def _patch_ask_fork(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    async def fake_ask_fork(self: Any, settings: Any, **kwargs: Any) -> str:
+        calls.append(kwargs)
+        return _QUESTION_JSON
+
+    monkeypatch.setattr("app.backends.ClaudeCodeBackend.ask_fork", fake_ask_fork)
+    return calls
+
+
+async def _turn(db_path: Path, session: SessionRow, settings: Settings) -> Any:
+    await _persist_user_text(db_path, session.id, "hi")
+    events = [ev async for ev in stream_turn(settings, db_path, session, "hi")]
+    await asyncio.gather(*questions._tasks)
+    return events[-1]
+
+
+async def test_turn_starts_a_question_when_on_and_gate_breakpoint_pace_pass(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+    _patch_analysis(monkeypatch, TopicClass.SCIENTIFIC, breakpoint=True)
+    calls = _patch_ask_fork(monkeypatch)
+    _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
+
+    done = await _turn(db_path, session, _question_settings(on=True))
+
+    assert done.question_pending is True
+    assert len(calls) == 1
+    assert calls[0]["prompt"] == questions.QUESTION_PROMPT
+    assert calls[0]["resume_id"] == "sdk-Q"
+    rows = await db.list_messages(db_path, session.id)
+    assert [r.ord for r in calls[0]["history"]] == [r.ord for r in rows]
+    [stored] = await questions.list_questions(db_path, session.id)
+    assert stored.after_ord == rows[-1].ord
+    assert stored.question == "Q?"
+
+
+async def test_turn_makes_no_extra_call_when_off(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+    _patch_analysis(monkeypatch, TopicClass.SCIENTIFIC, breakpoint=True)
+    calls = _patch_ask_fork(monkeypatch)
+    _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
+
+    done = await _turn(db_path, session, _question_settings(on=False))
+
+    assert done.question_pending is False
+    assert calls == []
+    assert await questions.list_questions(db_path, session.id) == []
+
+
+@pytest.mark.parametrize(
+    ("classification", "breakpoint"),
+    [(TopicClass.OTHER, True), (TopicClass.PHILOSOPHICAL, True), (TopicClass.SCIENTIFIC, False)],
+)
+async def test_turn_skips_the_question_without_gate_and_breakpoint(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch, classification: TopicClass, breakpoint: bool
+) -> None:
+    session = await db.create_session(db_path, title="t")
+    _patch_analysis(monkeypatch, classification, breakpoint)
+    calls = _patch_ask_fork(monkeypatch)
+    _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
+
+    done = await _turn(db_path, session, _question_settings(on=True))
+
+    assert done.question_pending is False
+    assert calls == []
+
+
+async def test_turn_skips_the_question_when_one_is_unanswered(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+    _patch_analysis(monkeypatch, TopicClass.PROGRAMMING_ADJACENT, breakpoint=True)
+    calls = _patch_ask_fork(monkeypatch)
+    _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
+    settings = _question_settings(on=True)
+
+    first = await _turn(db_path, session, settings)
+    second = await _turn(db_path, session, settings)
+
+    assert (first.question_pending, second.question_pending) == (True, False)
+    assert len(calls) == 1
+
+
+async def test_a_failing_pace_check_does_not_break_the_turn(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = await db.create_session(db_path, title="t")
+    _patch_analysis(monkeypatch, TopicClass.SCIENTIFIC, breakpoint=True)
+    calls = _patch_ask_fork(monkeypatch)
+    _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
+
+    async def broken(path: Any, session_id: Any) -> bool:
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr("app.questions.may_ask", broken)
+
+    done = await _turn(db_path, session, _question_settings(on=True))
+
+    assert type(done).__name__ == "DoneEvent"
+    assert done.question_pending is False
+    assert calls == []

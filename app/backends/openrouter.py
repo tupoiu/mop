@@ -6,7 +6,7 @@ state, so every turn replays the stored transcript.
 
 import json
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict, TypeGuard
 
@@ -456,14 +456,29 @@ class OpenRouterBackend:
             messages.append(_ToolMessage(role="tool", tool_call_id=call.id, content=output))
 
     async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
+        return await self._reply_text(settings, model, [_ChatMessage(role="user", content=prompt)])
+
+    async def ask_fork(
+        self,
+        settings: Settings,
+        *,
+        prompt: str,
+        history: list[MessageRow],
+        resume_id: str | None,
+    ) -> str:
+        # Stateless: the fork is the replayed transcript plus the prompt.
+        return await self._reply_text(
+            settings, settings.openrouter_model, build_messages(history, prompt)
+        )
+
+    async def _reply_text(
+        self, settings: Settings, model: str, messages: Sequence[_Message]
+    ) -> str:
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
             response = await client.post(
                 f"{settings.openrouter_base_url}/chat/completions",
                 headers=self._headers(settings),
-                json={
-                    "model": model,
-                    "messages": [_ChatMessage(role="user", content=prompt)],
-                },
+                json={"model": model, "messages": list(messages)},
             )
             response.raise_for_status()
             payload = response.json()
