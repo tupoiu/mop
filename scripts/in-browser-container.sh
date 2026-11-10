@@ -11,8 +11,10 @@ PODMAN="${PODMAN:-$HOME/.local/bin/podman}"
 IMAGE="mcr.microsoft.com/playwright/python:v1.60.0-noble"
 
 # The venv lives in a named volume. The host .venv is built for another Python.
+# A second checkout that runs at the same time should set its own MOP_E2E_VOLUME.
+VOLUME="${MOP_E2E_VOLUME:-mop-e2e}"
 exec "$PODMAN" run --rm \
-  -v "$REPO:/workspace" -v mop-e2e:/opt/mop -w /workspace \
+  -v "$REPO:/workspace" -v "$VOLUME:/opt/mop" -w /workspace \
   -e UV_PROJECT_ENVIRONMENT=/opt/mop/venv \
   -e UV_CACHE_DIR=/opt/mop/uv-cache \
   -e UV_LINK_MODE=copy \
