@@ -38,6 +38,21 @@ Content-Security-Policy: sandbox allow-scripts allow-forms allow-modals allow-po
 - Also send `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
   `Cache-Control: no-store` on `/b/{id}` and `immutable` caching on `/b/{id}/v/{n}`.
 
+### Navigation
+
+A frame's own CSP cannot stop the frame from navigating itself (`location = "https://…?" + data`).
+The policy of the page that embeds it can. So block HTML only ever loads inside a frame on a
+page mop controls:
+
+- mop's own pages send `frame-src 'self'` (part of the app-wide CSP in `app/main.py`).
+  The browser applies it to every navigation inside the block's frame.
+- `/b/...` answers by request type. An `<iframe>` (`Sec-Fetch-Dest: iframe`) gets the block HTML.
+  Anything else, such as a tab, gets the viewer: a script-free mop page that frames the same URL.
+- Browsers send no `Sec-Fetch-Dest` on plain-HTTP origins other than localhost. There the
+  `?frame=1` marker decides, and a tab opened on that URL is not protected. Serve mop over HTTPS.
+
+Verified in Chromium by `tests_e2e/test_real_app.py`, with a negative control.
+
 A block can still burn CPU. The frontend loads frames lazily and gives each one a Stop button.
 On a low-spec device (`navigator.deviceMemory < 4` or `hardwareConcurrency < 4`) a frame
 does not start until the user presses Run.
@@ -87,7 +102,8 @@ Tool results are JSON text, so the frontend can render them without new event ki
 
 ## API
 
-- `GET /b/{id}`, `GET /b/{id}/v/{n}`: the HTML, with the headers above. 404 when missing.
+- `GET /b/{id}`, `GET /b/{id}/v/{n}`: the block HTML for a frame, the viewer page for a tab
+  (see Navigation). 404 when missing.
 - `GET /api/blocks`: all blocks, newest first: `id, title, session_id, starred, version, created_at, updated_at`.
 - `GET /api/blocks/{id}`: one block plus its version list.
 - `PUT /api/blocks/{id}/star` with `{"starred": bool}`.

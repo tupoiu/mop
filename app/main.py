@@ -42,6 +42,14 @@ logger = logging.getLogger(__name__)
 
 _FRONTEND_DIR = Path(__file__).parent.parent / "frontend"
 
+# The app loads only its own files. frame-src also binds every navigation inside
+# a block's frame, so a block cannot send data out by navigating itself.
+SHELL_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; "
+    "form-action 'self'; frame-ancestors 'none'"
+)
+
 
 # ---------------------------------------------------------------------------
 # Response shapes
@@ -339,6 +347,7 @@ def create_app() -> FastAPI:
             block_routes.apply_block_headers(response)
             return response
         response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = SHELL_CSP
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         # Force revalidation of static assets so edits to frontend files are
         # picked up immediately without a hard reload.

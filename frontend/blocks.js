@@ -67,7 +67,8 @@ export function blockCard({ id, version, title }) {
     frame.setAttribute("loading", "lazy");
     frame.setAttribute("referrerpolicy", "no-referrer");
     frame.title = title || "HTML block";
-    frame.src = `/b/${id}/v/${version}`;
+    // The server gives block HTML to frames only. `frame=1` says so on plain HTTP.
+    frame.src = `/b/${id}/v/${version}?frame=1`;
     stage.replaceChildren(frame);
     toggle.textContent = "Stop";
   }

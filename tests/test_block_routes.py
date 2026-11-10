@@ -87,24 +87,69 @@ def _assert_block_headers(resp: httpx.Response) -> None:
 # ----- permalinks -----
 
 
+# What a browser sends when an <iframe> loads the URL, and when a tab does.
+AS_FRAME = {"sec-fetch-dest": "iframe"}
+AS_TAB = {"sec-fetch-dest": "document"}
+
+
 async def test_latest_permalink_serves_html_with_block_headers(
     client: httpx.AsyncClient, block_id: str
 ) -> None:
-    resp = await client.get(f"/b/{block_id}")
+    resp = await client.get(f"/b/{block_id}", headers=AS_FRAME)
     assert resp.status_code == 200
     assert resp.text == "<p>two</p>"
     assert resp.headers["content-type"].startswith("text/html")
     _assert_block_headers(resp)
     assert resp.headers["cache-control"] == "no-store"
+    assert resp.headers["vary"] == "Sec-Fetch-Dest"
 
 
 async def test_version_permalink_is_immutable(client: httpx.AsyncClient, block_id: str) -> None:
-    resp = await client.get(f"/b/{block_id}/v/1")
+    resp = await client.get(f"/b/{block_id}/v/1", headers=AS_FRAME)
     assert resp.status_code == 200
     assert resp.text == "<p>one</p>"
     _assert_block_headers(resp)
     assert "immutable" in resp.headers["cache-control"]
     assert "no-cache" not in resp.headers["cache-control"]
+
+
+@pytest.mark.parametrize("suffix", ["", "/v/1"])
+async def test_a_tab_gets_the_viewer_not_the_block_html(
+    client: httpx.AsyncClient, block_id: str, suffix: str
+) -> None:
+    """Block HTML as a top-level page could navigate itself anywhere."""
+    for headers in (AS_TAB, {**AS_TAB, "x-note": "frame=1 must not win over the header"}):
+        resp = await client.get(f"/b/{block_id}{suffix}?frame=1", headers=headers)
+        assert resp.status_code == 200
+        assert "<p>" not in resp.text
+        assert f'src="/b/{block_id}{suffix}?frame=1"' in resp.text
+        assert 'sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock"' in resp.text
+        assert "<script" not in resp.text
+        csp = resp.headers["content-security-policy"]
+        assert "frame-src 'self'" in csp
+        assert "default-src 'none'" in csp
+        assert "frame-ancestors 'none'" in csp
+        assert resp.headers["cache-control"] == "no-store"
+        assert resp.headers["vary"] == "Sec-Fetch-Dest"
+
+
+async def test_viewer_escapes_the_block_title(
+    client: httpx.AsyncClient, db_file: Path, session_id: str
+) -> None:
+    block = await blocks.create_block(
+        db_file, session_id=session_id, title='"><script>x</script>', html="<p>one</p>"
+    )
+    resp = await client.get(f"/b/{block.id}", headers=AS_TAB)
+    assert "<script" not in resp.text
+    assert "&lt;script&gt;" in resp.text
+
+
+async def test_without_fetch_metadata_the_frame_marker_decides(
+    client: httpx.AsyncClient, block_id: str
+) -> None:
+    """Plain-HTTP origins get no Sec-Fetch-Dest. The viewer must not frame itself."""
+    assert "<iframe" in (await client.get(f"/b/{block_id}")).text
+    assert (await client.get(f"/b/{block_id}?frame=1")).text == "<p>two</p>"
 
 
 @pytest.mark.parametrize(
@@ -134,7 +179,12 @@ async def test_other_routes_keep_frame_deny(client: httpx.AsyncClient, block_id:
         resp = await client.get(path)
         assert resp.status_code == 200, path
         assert resp.headers["x-frame-options"] == "DENY", path
-        assert "content-security-policy" not in resp.headers, path
+        csp = resp.headers["content-security-policy"]
+        # frame-src is what stops a block's frame from navigating off this origin.
+        assert "frame-src 'self'" in csp, path
+        assert "script-src 'self'" in csp, path
+        assert "frame-ancestors 'none'" in csp, path
+        assert "unsafe" not in csp, path
 
 
 # ----- JSON API -----

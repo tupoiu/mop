@@ -22,7 +22,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Frame, Page, expect
 
 from tests_e2e.conftest import _free_port
 
@@ -144,6 +144,29 @@ def test_security_headers_on_the_shell(page: Page, app_url: str) -> None:
     headers = response.headers
     assert headers["x-frame-options"] == "DENY"
     assert headers["x-content-type-options"] == "nosniff"
+    assert "script-src 'self'" in headers["content-security-policy"]
+
+
+def test_the_app_runs_clean_under_its_own_csp(page: Page, app_url: str) -> None:
+    """A CSP violation is a console error. A full tour of the UI must log none."""
+    problems: list[str] = []
+    page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: problems.append(str(e)))
+
+    _open_chat(page, app_url, "Boids flocking simulation")
+    expect(page.frame_locator(".block-card iframe").first.locator("canvas")).to_be_visible()
+    page.locator("#new-chat").click()
+    page.locator("#composer-input").fill("When is high water?\nline two\nline three")
+    page.locator("#composer-input").press("Enter")
+    expect(page.locator(".bubble.assistant li")).to_have_count(2)
+    page.locator("#random-words").click()
+    page.keyboard.press("Control+Shift+P")
+    page.locator("#palette-input").fill("//water")
+    expect(page.locator("#palette-list .match-exact").first).to_be_visible()
+    page.keyboard.press("Enter")
+    expect(page.locator(".bubble.user").first).to_be_visible()
+
+    assert problems == []
 
 
 # --- HTML blocks, on the seeded demo chats (specs/html-blocks/spec.md) ---
@@ -167,7 +190,7 @@ def test_block_runs_inline_in_a_sandboxed_frame(page: Page, app_url: str) -> Non
     expect(cards.nth(1).locator(".block-version")).to_have_text("v2")
 
     frame_el = cards.nth(1).locator("iframe")
-    expect(frame_el).to_have_attribute("src", f"/b/{BOIDS_ID}/v/2")
+    expect(frame_el).to_have_attribute("src", f"/b/{BOIDS_ID}/v/2?frame=1")
     assert "allow-same-origin" not in (frame_el.get_attribute("sandbox") or "")
 
     # The block really runs: its script drew a canvas.
@@ -177,11 +200,7 @@ def test_block_runs_inline_in_a_sandboxed_frame(page: Page, app_url: str) -> Non
 
 def test_block_cannot_reach_mop_or_the_network(page: Page, app_url: str) -> None:
     _open_chat(page, app_url, "Boids flocking simulation")
-    handle = page.locator(".block-card iframe").nth(1).element_handle()
-    assert handle is not None
-    frame = handle.content_frame()
-    assert frame is not None
-    frame.wait_for_selector("canvas")
+    frame = _block_frame(page, nth=1)
 
     assert frame.evaluate("() => self.origin") == "null"
     probe = """async (url) => {
@@ -200,18 +219,49 @@ def test_block_cannot_reach_mop_or_the_network(page: Page, app_url: str) -> None
     assert frame.evaluate(parent) == "blocked"
 
 
-def test_block_permalink_is_sandboxed_as_a_top_level_page(page: Page, app_url: str) -> None:
+def _block_frame(page: Page, nth: int = 0) -> Frame:
+    handle = page.locator("iframe").nth(nth).element_handle()
+    assert handle is not None
+    frame = handle.content_frame()
+    assert frame is not None
+    frame.wait_for_selector("canvas")
+    return frame
+
+
+def test_block_permalink_opens_in_a_viewer_page(page: Page, app_url: str) -> None:
+    """As a tab, the block is still inside a sandboxed frame on a page mop controls."""
     response = page.goto(f"{app_url}/b/{BOIDS_ID}")
     assert response is not None
     assert response.status == 200
-    csp = response.headers["content-security-policy"]
-    assert csp.startswith("sandbox allow-scripts")
-    assert "allow-same-origin" not in csp
-    assert "connect-src 'none'" in csp
-    assert "x-frame-options" not in response.headers
+    assert "frame-src 'self'" in response.headers["content-security-policy"]
+    expect(page).to_have_title("Boids with a hawk \u00b7 mop block")
 
-    expect(page.locator("canvas")).to_be_visible()
-    assert page.evaluate("() => self.origin") == "null"
+    frame = _block_frame(page)
+    assert frame.evaluate("() => self.origin") == "null"
+    # The frame fills the tab.
+    box = page.locator("iframe").bounding_box()
+    viewport = page.viewport_size
+    assert box is not None
+    assert viewport is not None
+    assert (box["width"], box["height"]) == (viewport["width"], viewport["height"])
+
+
+@pytest.mark.parametrize("where", ["inline", "viewer"])
+def test_block_cannot_navigate_itself_off_mop(page: Page, app_url: str, where: str) -> None:
+    """Navigation is the one channel a frame's own CSP cannot close. The parent's does."""
+    outside: list[str] = []
+    page.on("request", lambda r: outside.append(r.url) if "example.com" in r.url else None)
+    if where == "inline":
+        _open_chat(page, app_url, "Boids flocking simulation")
+    else:
+        page.goto(f"{app_url}/b/{BOIDS_ID}")
+    frame = _block_frame(page)
+
+    frame.evaluate("() => { location.href = 'https://example.com/?leak=chat-text'; }")
+    page.wait_for_timeout(1000)
+
+    assert outside == []
+    assert "example.com" not in frame.url
 
 
 def test_block_stop_run_and_star(page: Page, app_url: str) -> None:

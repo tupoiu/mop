@@ -4,6 +4,8 @@
 ``/b/{id}`` and ``/b/{id}/v/{n}`` with the block CSP from the spec.
 """
 
+from html import escape
+
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
@@ -20,16 +22,25 @@ BLOCK_CSP = (
     "img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; "
     "form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
 )
+# The viewer is mop's own page around a block opened as a tab. It runs no script.
+# Its frame-src keeps the block's frame on this origin, so a block cannot navigate out.
+VIEWER_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+FRAME_SANDBOX = "allow-scripts allow-forms allow-modals allow-pointer-lock"
 LATEST_CACHE_CONTROL = "no-store"
 VERSION_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 
 def apply_block_headers(response: Response) -> None:
-    """Give any ``/b/`` response the block headers, keeping a route's own caching."""
+    """Give any ``/b/`` response the block headers, keeping a route's own choices."""
     headers = response.headers
-    headers["Content-Security-Policy"] = BLOCK_CSP
+    # The strict block policy is the default. Only the viewer sets another one.
+    headers.setdefault("Content-Security-Policy", BLOCK_CSP)
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Referrer-Policy"] = "no-referrer"
+    headers["Vary"] = "Sec-Fetch-Dest"
     headers.setdefault("Cache-Control", LATEST_CACHE_CONTROL)
 
 
@@ -179,6 +190,35 @@ def _page(html: str, cache_control: str) -> HTMLResponse:
     return response
 
 
+def _is_frame_request(request: Request) -> bool:
+    """Block HTML is served into frames only. A tab gets the viewer."""
+    dest = request.headers.get("sec-fetch-dest")
+    if dest is None:
+        # Browsers send no fetch metadata on plain-HTTP origins. Trust the marker there.
+        return request.query_params.get("frame") == "1"
+    return dest == "iframe"
+
+
+def _viewer(title: str, path: str) -> HTMLResponse:
+    """A page with no script that frames the block at ``path``."""
+    html = (
+        "<!doctype html>\n"
+        '<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{escape(title)} \u00b7 mop block</title>"
+        "<style>html,body{margin:0;height:100%}"
+        "iframe{display:block;width:100%;height:100%;border:0}</style></head>"
+        f'<body><iframe sandbox="{FRAME_SANDBOX}" referrerpolicy="no-referrer" '
+        f'title="{escape(title)}" src="{escape(path)}?frame=1"></iframe></body></html>\n'
+    )
+    response = HTMLResponse(
+        html,
+        headers={"Content-Security-Policy": VIEWER_CSP, "Cache-Control": LATEST_CACHE_CONTROL},
+    )
+    apply_block_headers(response)
+    return response
+
+
 def _page_not_found() -> Response:
     response = Response("block not found", status_code=404, media_type="text/plain")
     apply_block_headers(response)
@@ -190,9 +230,12 @@ async def _latest_page(request: Request, block_id: str) -> Response:
     if not blocks.is_block_id(block_id):
         return _page_not_found()
     db = request.app.state.settings.conversations_db_path
+    block = await blocks.get_block(db, block_id)
     html = await blocks.get_html(db, block_id)
-    if html is None:
+    if block is None or html is None:
         return _page_not_found()
+    if not _is_frame_request(request):
+        return _viewer(block.title, f"/b/{block_id}")
     return _page(html, LATEST_CACHE_CONTROL)
 
 
@@ -202,7 +245,10 @@ async def _version_page(request: Request, block_id: str, version: str) -> Respon
     if not blocks.is_block_id(block_id) or not version.isdecimal():
         return _page_not_found()
     db = request.app.state.settings.conversations_db_path
+    block = await blocks.get_block(db, block_id)
     html = await blocks.get_html(db, block_id, int(version))
-    if html is None:
+    if block is None or html is None:
         return _page_not_found()
+    if not _is_frame_request(request):
+        return _viewer(block.title, f"/b/{block_id}/v/{int(version)}")
     return _page(html, VERSION_CACHE_CONTROL)
