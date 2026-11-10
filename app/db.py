@@ -10,6 +10,8 @@ from typing import Literal
 
 import aiosqlite
 
+from app.blocks import SCHEMA as BLOCKS_SCHEMA
+
 logger = logging.getLogger(__name__)
 
 # Cap what a malformed payload can put in the logs.
@@ -78,6 +80,7 @@ async def init_db(path: Path) -> None:
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute("PRAGMA foreign_keys=ON")
         await conn.executescript(_SCHEMA)
+        await conn.executescript(BLOCKS_SCHEMA)
         await conn.commit()
 
 

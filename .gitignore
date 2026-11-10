@@ -1,6 +1,7 @@
 # Runtime artifacts
 conversations.db
 conversations.db-*
+block-backups/
 *.sqlite
 *.sqlite-journal
 

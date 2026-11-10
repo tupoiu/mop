@@ -58,7 +58,8 @@ block_grants(session_id -> sessions ON DELETE CASCADE, block_id -> blocks ON DEL
 - `id` is 12 lowercase hex chars. Versions count from 1.
 - Limits: HTML up to 512 KB per version, title up to 120 chars. Over the limit is a tool error.
 - Backup: each version is also written to `{BLOCKS_BACKUP_DIR}/{id}/v{n}.html.gz`.
-  `BLOCKS_BACKUP_DIR` defaults to `./block-backups` (gitignored). A failed backup write is
+  Each write also refreshes `{id}/meta.json` (`id`, `title`, `session_id`, `created_at`,
+  `updated_at`), because the gzip file has no title. `BLOCKS_BACKUP_DIR` defaults to `./block-backups` (gitignored). A failed backup write is
   logged and does not fail the tool call. `scripts/restore_blocks.py` rebuilds the tables from the directory.
 
 ## Tools

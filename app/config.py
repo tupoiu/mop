@@ -26,6 +26,7 @@ class Settings:
     openrouter_api_key: str = ""
     openrouter_model: str = "anthropic/claude-sonnet-4.5"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    blocks_backup_dir: Path = Path("block-backups")
 
 
 def _env(name: str) -> str:
@@ -74,4 +75,5 @@ def load_settings() -> Settings:
         openrouter_api_key=openrouter_api_key,
         openrouter_model=_env_or_default("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.5"),
         openrouter_base_url=_env_or_default("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+        blocks_backup_dir=Path(_env_or_default("BLOCKS_BACKUP_DIR", "block-backups")),
     )
