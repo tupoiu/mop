@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing_extensions import TypedDict
 
-from app import agent, tools
+from app import agent, block_routes, tools
 from app.backends import get_backend
 from app.backends.base import WebAccess
 from app.config import Settings, load_settings
@@ -287,6 +287,10 @@ def create_app() -> FastAPI:
     ) -> Response:
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
+        if request.url.path.startswith("/b/"):
+            # Blocks are framed by mop. Their CSP frame-ancestors replaces X-Frame-Options.
+            block_routes.apply_block_headers(response.headers)
+            return response
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         # Force revalidation of static assets so edits to frontend files are
@@ -299,6 +303,8 @@ def create_app() -> FastAPI:
     # routes in registration order and the catch-all static mount would shadow
     # any route added after it.
     application.include_router(_api)
+    application.include_router(block_routes.api)
+    application.include_router(block_routes.pages)
 
     application.mount(
         "/",
