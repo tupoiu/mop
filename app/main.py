@@ -348,10 +348,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     registry = tools.discover_tools()
     if settings.agent_backend == "openrouter":
-        # Text-only backend: tools are discovered but never offered.
+        # The same tools, offered as function definitions and run in-process.
         logger.info(
-            "Backend 'openrouter' is text-only; %d tool(s) not offered",
+            "Tool discovery complete: %d tool(s) offered as functions — %s",
             len(registry.allowed_tools),
+            list(registry.allowed_tools),
         )
     else:
         logger.info(
