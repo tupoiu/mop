@@ -13,6 +13,8 @@ A VSCode-style palette for quick actions. Opens with Ctrl+Shift+P.
   - Toggle Web Search
   - Toggle Web Fetch
   - Toggle Offline: turns both off. If both are already off, it restores the defaults.
+- Later commands: Add Random Words, Previous Chat, Next Chat (`specs/conversation-pane/spec.md`).
+- A command may show a faint hint on the far right, e.g. its key.
 - Toggle labels show the current state and the next one, e.g. `Toggle Web Search (on -> off)`.
 - The composer statusline shows web access: `web: search`, `web: search+fetch`, `web: fetch` or `offline`.
 

@@ -48,10 +48,14 @@
     <main class="main-pane">
       <section id="conversation" class="conversation"></section>
       <form id="composer" class="composer">
-        <textarea id="composer-input" rows="2" placeholder="Send a message" required></textarea>
-        <button type="submit">Send</button>
+        <textarea id="composer-input" rows="2" placeholder="Send a message"></textarea>
+        <button id="composer-send" type="submit">Send</button>
       </form>
-      <div id="model-line" class="model-line composer-model-line"></div>
+      <div class="composer-bar">
+        <button id="random-words" class="bar-button" type="button"
+                title="Add five random words to the message">+ random words</button>
+        <div id="model-line" class="model-line"></div>
+      </div>
     </main>
   </div>
 

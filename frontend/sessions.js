@@ -1,0 +1,118 @@
+// The chat list, the active chat, and the mobile sidebar drawer.
+
+import { resetAllyPanel } from "./ally.js";
+import { api } from "./api.js";
+import { state } from "./state.js";
+import { clearTranscript, renderHistory } from "./transcript.js";
+
+export function sessionLabel(session) {
+  return session.title || session.id.slice(0, 8);
+}
+
+// The hash holds the open chat, so a reload or a shared link reopens it.
+function setHash(sessionId) {
+  history.replaceState(null, "", sessionId ? `#${sessionId}` : location.pathname);
+}
+
+export function sessionIdFromHash() {
+  const id = location.hash.slice(1);
+  return state.sessions.some((s) => s.id === id) ? id : null;
+}
+
+// Tells the composer that the active chat changed.
+function announceActive() {
+  document.dispatchEvent(new CustomEvent("mop:active-session"));
+}
+
+function markActive() {
+  document.querySelectorAll("#session-list li").forEach((li) => {
+    li.classList.toggle("active", li.dataset.sessionId === state.activeSessionId);
+  });
+}
+
+export async function loadSessions() {
+  const { sessions } = await api("GET", "/api/sessions");
+  state.sessions = sessions;
+  const list = document.getElementById("session-list");
+  list.innerHTML = "";
+  for (const s of sessions) {
+    const li = document.createElement("li");
+    li.textContent = sessionLabel(s);
+    li.dataset.sessionId = s.id;
+    li.addEventListener("click", () => selectSession(s.id));
+    list.appendChild(li);
+  }
+  markActive();
+}
+
+export async function selectSession(sessionId) {
+  state.activeSessionId = sessionId;
+  setHash(sessionId);
+  announceActive();
+  closeSidebar();
+  markActive();
+  resetAllyPanel();
+  const { messages } = await api("GET", `/api/sessions/${sessionId}/messages`);
+  // A slow response must not paint over a chat the user has since switched to.
+  if (state.activeSessionId !== sessionId) return;
+  renderHistory(messages);
+}
+
+// Create the chat on the server and make it the active one.
+export async function createSession() {
+  const session = await api("POST", "/api/sessions", {});
+  state.activeSessionId = session.id;
+  setHash(session.id);
+  announceActive();
+  await loadSessions();
+  return session;
+}
+
+export async function newChat() {
+  document.getElementById("composer-input").focus();
+  await createSession();
+  clearTranscript();
+  resetAllyPanel();
+  closeSidebar();
+}
+
+// Move to the chat above (-1) or below (+1) the active one in the sidebar.
+export async function stepSession(delta) {
+  const sessions = state.sessions;
+  if (!sessions.length) return;
+  const at = sessions.findIndex((s) => s.id === state.activeSessionId);
+  const next = at < 0 ? (delta > 0 ? 0 : sessions.length - 1) : at + delta;
+  if (next < 0 || next >= sessions.length) return;
+  await selectSession(sessions[next].id);
+  const li = document.querySelector("#session-list li.active");
+  if (li) li.scrollIntoView({ block: "nearest" });
+}
+
+// --- Sidebar drawer (mobile) ---
+
+function setSidebarOpen(open) {
+  const sidebar = document.getElementById("sidebar");
+  const toggle = document.getElementById("sidebar-toggle");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  sidebar.classList.toggle("open", open);
+  backdrop.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.setAttribute("aria-label", open ? "Hide sessions" : "Show sessions");
+}
+
+export function closeSidebar() {
+  setSidebarOpen(false);
+}
+
+export function watchSidebarToggle() {
+  const toggle = document.getElementById("sidebar-toggle");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  toggle.addEventListener("click", () => {
+    const open = toggle.getAttribute("aria-expanded") === "true";
+    setSidebarOpen(!open);
+  });
+  backdrop.addEventListener("click", closeSidebar);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeSidebar();
+  });
+}

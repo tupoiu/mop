@@ -1,0 +1,127 @@
+// One turn: POST the message, then consume the SSE reply.
+// fetch + ReadableStream, because native EventSource cannot POST a body.
+
+import { applyAllyMetrics, applyAllySummary } from "./ally.js";
+import { loadSessions, selectSession } from "./sessions.js";
+import { state } from "./state.js";
+import {
+  addNotice,
+  addToolCall,
+  addToolResult,
+  appendAssistantText,
+  endTurn,
+  showPending,
+} from "./transcript.js";
+
+export function parseSSEBlock(block) {
+  let type = null;
+  let dataStr = null;
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event: ")) type = line.slice(7);
+    else if (line.startsWith("data: ")) dataStr = line.slice(6);
+  }
+  if (!type || !dataStr) return null;
+  try {
+    return { type, data: JSON.parse(dataStr) };
+  } catch {
+    return null;
+  }
+}
+
+async function* sseEvents(body) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop(); // retain incomplete trailing chunk
+      for (const block of parts) {
+        if (!block.trim()) continue;
+        const event = parseSSEBlock(block);
+        if (event) yield event;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+const HANDLERS = {
+  text: (data) => appendAssistantText(data.text),
+  tool_call: (data) => addToolCall(data.name, data.input),
+  tool_result: (data) => addToolResult(data.output, data.is_error),
+  ally_metrics: applyAllyMetrics,
+  ally_summary: applyAllySummary,
+  error: (data) => addNotice(`Error: ${data.message}`, { error: true }),
+};
+
+export function isBusy(sessionId = state.activeSessionId) {
+  return state.turns.has(sessionId);
+}
+
+export function stopTurn(sessionId = state.activeSessionId) {
+  const controller = state.turns.get(sessionId);
+  if (controller) controller.abort();
+}
+
+// `onBusyChange` lets the composer swap Send for Stop.
+export async function streamTurn(sessionId, userContent, onBusyChange = () => {}) {
+  const controller = new AbortController();
+  state.turns.set(sessionId, controller);
+  onBusyChange();
+  showPending();
+  // Paint only while this chat is on screen. The turn itself runs to the end.
+  const visible = () => state.activeSessionId === sessionId;
+  let leftView = false;
+
+  try {
+    const resp = await fetch(`/api/sessions/${sessionId}/messages`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: userContent,
+        web_search: state.web.search,
+        web_fetch: state.web.fetch,
+      }),
+      signal: controller.signal,
+    });
+    if (resp.status === 409) {
+      addNotice("This chat is still answering. Wait for it to finish, then send again.", {
+        error: true,
+      });
+      return;
+    }
+    if (!resp.ok) {
+      addNotice(`Error: HTTP ${resp.status}`, { error: true });
+      return;
+    }
+    for await (const { type, data } of sseEvents(resp.body)) {
+      if (!visible()) {
+        leftView = true;
+        continue;
+      }
+      if (type === "done") break;
+      const handle = HANDLERS[type];
+      if (handle) handle(data);
+      if (type === "error") break;
+    }
+  } catch (err) {
+    if (!visible()) return;
+    if (err.name === "AbortError") addNotice("Stopped.");
+    else addNotice(`Error: ${err.message}`, { error: true });
+  } finally {
+    state.turns.delete(sessionId);
+    onBusyChange();
+    if (visible()) {
+      endTurn();
+      // Text that streamed while the user was in another chat was not painted.
+      if (leftView) await selectSession(sessionId);
+    }
+    await loadSessions().catch(() => {});
+  }
+}

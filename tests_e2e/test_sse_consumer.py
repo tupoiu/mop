@@ -1,9 +1,10 @@
 """SSE consumer end-to-end tests.
 
 Drives the SPA against the stub backend that emits a recorded SSE sequence and
-verifies that the frontend renders correctly: text deltas accumulate in the
-assistant bubble, tool events render as collapsible <details> blocks, and no
-further content appears after the `done` event.
+verifies that the frontend renders correctly: text deltas accumulate in an
+assistant bubble, tool events render as collapsible <details> blocks, text after
+a tool call starts a new bubble below it, and no further content appears after
+the `done` event.
 
 Covers requirements 8.3, 8.4.
 """
@@ -27,13 +28,22 @@ def test_sse_consumer_renders_assistant_bubble_and_tool_blocks(page: Page, stub_
 
     conv = page.locator("#conversation")
 
-    # Assistant bubble accumulates both text deltas ("Hello " + "world")
-    assistant_bubble = conv.locator(".bubble.assistant").first
-    expect(assistant_bubble).to_have_text("Hello world", timeout=5000)
+    # Text before the tool call and text after it are separate bubbles.
+    expect(conv.locator(".bubble.assistant")).to_have_text(["Hello", "world"], timeout=5000)
 
     # tool_call and tool_result render as <details class="tool-block">
     tool_details = conv.locator("details.tool-block")
     expect(tool_details).to_have_count(2)
+
+    # The pane reads top to bottom in the order the events arrived.
+    order = conv.evaluate("el => [...el.children].map(c => c.className)")
+    assert order == [
+        "bubble user",
+        "bubble assistant",
+        "tool-block",
+        "tool-block",
+        "bubble assistant",
+    ]
 
     # First block is the tool call — summary names the tool
     expect(tool_details.first.locator("summary")).to_have_text("Tool: echo")

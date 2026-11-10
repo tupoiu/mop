@@ -9,6 +9,8 @@ Spins up a minimal FastAPI stub backend in a background thread that:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import socket
 import threading
 import time
@@ -37,6 +39,7 @@ class _ModelRow(TypedDict):
 
 
 class _MessageRow(TypedDict):
+    ord: int
     session_id: str
     role: str
     kind: str
@@ -70,6 +73,41 @@ _SSE_FIXTURE_CHUNKS: list[bytes] = [
 ]
 
 
+# A stored chat with every row kind, in the shapes app/agent.py persists.
+# The assistant text carries Markdown and two XSS probes.
+HISTORY_SESSION_ID = "history-session"
+SLOW_SESSION_ID = "slow-session"
+
+_HISTORY_MARKDOWN = (
+    "Here is **bold** and a [link](https://example.com).\n\n"
+    "- one\n- two\n\n"
+    "```python\nprint('hi')\n```\n\n"
+    "![chart](https://example.com/leak.png?q=secret)\n\n"
+    "<img src=x onerror=\"window.__xss=1\"><script>window.__xss=1</script>"
+)
+
+
+def _row(ord_: int, role: str, kind: str, content: dict[str, object]) -> _MessageRow:
+    return _MessageRow(
+        ord=ord_,
+        session_id=HISTORY_SESSION_ID,
+        role=role,
+        kind=kind,
+        content_json=json.dumps(content),
+        created_at="2025-12-01T00:00:00Z",
+    )
+
+
+_HISTORY_ROWS: list[_MessageRow] = [
+    _row(1, "user", "text", {"text": "look it up"}),
+    _row(2, "assistant", "text", {"text": "Checking."}),
+    _row(3, "assistant", "tool_call", {"id": "t1", "name": "echo", "input": {"text": "hi"}}),
+    _row(4, "user", "tool_result", {"tool_use_id": "t1", "output": "hi", "is_error": False}),
+    _row(5, "assistant", "text", {"text": _HISTORY_MARKDOWN}),
+    _row(6, "assistant", "error", {"message": "model overloaded"}),
+]
+
+
 def _build_stub_app() -> FastAPI:
     app = FastAPI()
 
@@ -99,18 +137,33 @@ def _build_stub_app() -> FastAPI:
                     title=None,
                     created_at="2026-01-01T00:00:00Z",
                     updated_at="2026-01-01T00:00:00Z",
-                )
+                ),
+                _SessionRow(
+                    id=HISTORY_SESSION_ID,
+                    title="Stored history",
+                    created_at="2025-12-01T00:00:00Z",
+                    updated_at="2025-12-01T00:00:00Z",
+                ),
+                _SessionRow(
+                    id=SLOW_SESSION_ID,
+                    title="Slow reply",
+                    created_at="2025-11-01T00:00:00Z",
+                    updated_at="2025-11-01T00:00:00Z",
+                ),
             ]
         }
 
     @app.get("/api/sessions/{session_id}/messages")
     async def get_messages(session_id: str) -> dict[str, list[_MessageRow]]:
-        return {"messages": []}
+        return {"messages": _HISTORY_ROWS if session_id == HISTORY_SESSION_ID else []}
 
     @app.post("/api/sessions/{session_id}/messages")
     async def send_message(session_id: str) -> StreamingResponse:
         async def stream() -> AsyncIterator[bytes]:
             for chunk in _SSE_FIXTURE_CHUNKS:
+                # The slow chat never gets past its first text, so Stop can be tested.
+                if session_id == SLOW_SESSION_ID and b"event: tool_call" in chunk:
+                    await asyncio.sleep(30)
                 yield chunk
 
         return StreamingResponse(

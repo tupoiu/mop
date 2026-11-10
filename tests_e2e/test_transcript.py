@@ -1,0 +1,98 @@
+"""The conversation pane: stored history, Markdown, Stop, and the chat hash."""
+
+from playwright.sync_api import Page, expect
+
+from tests_e2e.conftest import HISTORY_SESSION_ID
+
+
+def _open_history(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
+    page.locator("#session-list li", has_text="Stored history").click()
+    expect(page.locator(".bubble.user")).to_have_text(["look it up"])
+
+
+def test_history_renders_every_row_kind_in_order(page: Page, stub_url: str) -> None:
+    _open_history(page, stub_url)
+    conv = page.locator("#conversation")
+
+    order = conv.evaluate("el => [...el.children].map(c => c.className)")
+    assert order == [
+        "bubble user",
+        "bubble assistant",
+        "tool-block",
+        "tool-block",
+        "bubble assistant",
+        "notice error",
+    ]
+    # A tool_result row has role "user". It must not become a user bubble.
+    expect(conv.locator(".bubble.user")).to_have_count(1)
+    expect(conv.locator("details.tool-block summary")).to_have_text(["Tool: echo", "Result"])
+    expect(conv.locator(".notice.error")).to_have_text("Error: model overloaded")
+
+
+def test_assistant_markdown_is_rendered_and_sanitised(page: Page, stub_url: str) -> None:
+    _open_history(page, stub_url)
+    bubble = page.locator(".bubble.assistant").nth(1)
+
+    expect(bubble.locator("strong")).to_have_text("bold")
+    expect(bubble.locator("li")).to_have_text(["one", "two"])
+    expect(bubble.locator("pre code")).to_have_text("print('hi')")
+
+    link = bubble.locator("a").first
+    expect(link).to_have_attribute("href", "https://example.com")
+    expect(link).to_have_attribute("target", "_blank")
+    expect(link).to_have_attribute("rel", "noopener noreferrer")
+
+    # Neither probe in the fixture may run or survive as markup.
+    assert page.evaluate("() => window.__xss") is None
+    assert bubble.locator("script").count() == 0
+    assert bubble.locator("[onerror]").count() == 0
+
+
+def test_model_output_cannot_load_remote_media(page: Page, stub_url: str) -> None:
+    requested: list[str] = []
+    page.on("request", lambda r: requested.append(r.url))
+    _open_history(page, stub_url)
+    bubble = page.locator(".bubble.assistant").nth(1)
+
+    # A Markdown image is shown as a link the user may choose to follow.
+    expect(bubble.locator("a", has_text="chart")).to_have_attribute(
+        "href", "https://example.com/leak.png?q=secret"
+    )
+    assert bubble.locator("img").count() == 0
+    assert not [u for u in requested if not u.startswith(stub_url)], requested
+
+
+def test_user_text_is_never_parsed_as_markup(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
+    page.locator("#session-list li").first.click()
+    page.locator("#composer-input").fill("<b>not bold</b> **stars**")
+    page.locator("#composer-input").press("Enter")
+
+    user = page.locator(".bubble.user")
+    expect(user).to_have_text("<b>not bold</b> **stars**")
+    assert user.locator("b, strong").count() == 0
+
+
+def test_stop_ends_a_running_turn(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
+    page.locator("#session-list li", has_text="Slow reply").click()
+    page.locator("#composer-input").fill("take your time")
+    page.locator("#composer-input").press("Enter")
+
+    send = page.locator("#composer-send")
+    expect(send).to_have_text("Stop")
+    expect(page.locator(".bubble.assistant")).to_have_text(["Hello"])
+
+    send.click()
+    expect(page.locator(".notice")).to_have_text("Stopped.")
+    expect(send).to_have_text("Send")
+
+
+def test_open_chat_survives_a_reload(page: Page, stub_url: str) -> None:
+    _open_history(page, stub_url)
+    assert page.evaluate("() => location.hash") == f"#{HISTORY_SESSION_ID}"
+
+    page.reload()
+    expect(page.locator("#session-list li.active")).to_have_text("Stored history")
+    expect(page.locator(".bubble.user")).to_have_text(["look it up"])

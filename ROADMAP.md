@@ -14,7 +14,7 @@ Ideas and enhancements to consider for future development. These are not committ
 - **Component library**: Evaluate adopting a component library (e.g., shadcn/ui, Radix UI, or similar) for the frontend to improve UI consistency, accessibility, and development speed.
 - **TypeScript frontend**: Convert the plain-JS frontend to TypeScript for type safety across the SSE event shapes, API response types, and module boundaries. We could also refactor directly to Svelte.
 - **Web search toggle**: A sidebar or composer button that enables/disables the SDK's built-in web search tool for the current session. Web search is available but currently excluded from `ALLOWED_TOOLS`; toggling it adds/removes the tool's qualified name from the list passed to `ClaudeAgentOptions`. The UI should clearly indicate when web access is active.
-- **Markdown rendering in messages**: Message content is currently rendered as plain text via `textContent`, so Claude's Markdown output (headings, lists, code blocks, bold, links) shows as literal characters. Render it as Markdown instead — `marked` for parsing plus `DOMPurify` to sanitize the HTML before insertion. This makes URLs clickable for free via autolinking; just post-process anchors to add `target="_blank"` and `rel="noopener noreferrer"`.
+- ~~**Markdown rendering in messages**~~: Done — `frontend/markdown.js`, `specs/conversation-pane/spec.md`. Images are shown as links, not loaded (prompt-injection leak path). Original note: Message content is currently rendered as plain text via `textContent`, so Claude's Markdown output (headings, lists, code blocks, bold, links) shows as literal characters. Render it as Markdown instead — `marked` for parsing plus `DOMPurify` to sanitize the HTML before insertion. This makes URLs clickable for free via autolinking; just post-process anchors to add `target="_blank"` and `rel="noopener noreferrer"`.
 - ~~Model version statusline~~: Done. Display the active Claude model version and effort level (e.g. `claude-sonnet-4-6 · effort: high`) in a small statusline element in the UI — footer or sidebar — so the user can always see which model and effort setting is backing the current session. Read both values from env vars already used by `agent.py` and expose them via a `/api/config` endpoint; the frontend fetches it once on load. Note: with a model router, values reflect configured alias and client-side effort — routers don't return effort and typically echo the alias, not the resolved version.
 
 ## The ally
@@ -54,13 +54,13 @@ I think we want the process to look roughly like this:
 
 ## Uncategorised
 
-- **Random words** It's easy to get weirder and more creative results out of an AI by passing in a selection of random words. Add a button on the taskbar to add random words. Also, if it's been developed, add a command palette function for this.
+- ~~**Random words**~~ Done — `+ random words` under the composer and the `Add Random Words` palette command (`frontend/words.js`). Original note: It's easy to get weirder and more creative results out of an AI by passing in a selection of random words. Add a button on the taskbar to add random words. Also, if it's been developed, add a command palette function for this.
 
 - ~~**Command palette**~~: Done — Ctrl+Shift+P opens it with New Chat and the web search/fetch/offline toggles (`specs/command-palette/spec.md`). The Random words item can add its command here.
 
 - **Conversation text search** In the command palette, `//` searches inside the text of conversations, the way `/` searches chat titles.
 
-- **Keybinds** Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
+- ~~**Keybinds**~~ Done — Alt+Up / Alt+Down work everywhere; browsers keep Ctrl+PageUp / Ctrl+PageDown for their own tabs (`specs/conversation-pane/spec.md`). Original note: Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
 
 - **Refactor away from "golden-value tests" to typed structures** As of 28/06/2026, in test_ally.py, we have a "golden-value" test which fixes values of strings so that the ally panel's dependents can't break. To start with, the ally panel shouldn't really have dependents, but more importantly, fixing string values in tests locks in functionality that we want to be able to refactor. We should move to reflecting these specific values with enums/StrEnums. In addition we should do a sweep through the codebase of all other uses of this pattern, and audit them to see whether it makes sense to refactor. We may be able to do this with Haiku/a small model.
 
