@@ -173,3 +173,24 @@ def test_settings_repr_hides_the_openrouter_key(monkeypatch: pytest.MonkeyPatch)
 
     assert settings.openrouter_api_key == "sk-or-secret-value"
     assert "sk-or-secret-value" not in repr(settings)
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(None, False), ("off", False), ("on", True)])
+def test_marked_questions_setting(monkeypatch, raw, expected):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    monkeypatch.delenv("MARKED_QUESTIONS", raising=False)
+    if raw is not None:
+        monkeypatch.setenv("MARKED_QUESTIONS", raw)
+
+    assert load_settings().marked_questions is expected
+
+
+@pytest.mark.parametrize("raw", ["yes", "true", "1", "ON"])
+def test_marked_questions_rejects_other_values(monkeypatch, raw):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    monkeypatch.setenv("MARKED_QUESTIONS", raw)
+
+    with pytest.raises(RuntimeError, match="MARKED_QUESTIONS"):
+        load_settings()

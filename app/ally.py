@@ -39,8 +39,10 @@ _ANALYZE_INSTRUCTION = (
     '(no prose, no markdown fences) of the form '
     '{"topic": "<short phrase>", "classification": "<one of: '
     + ", ".join(TopicClass)
-    + '>"}. '
-    "The topic is a short phrase naming what the conversation is about."
+    + '>", "breakpoint": <true or false>}. '
+    "The topic is a short phrase naming what the conversation is about. "
+    "breakpoint is true when the latest exchange finished a topic or sub-problem, "
+    "so a short pause now would not break the user's flow; otherwise false."
 )
 
 
@@ -55,6 +57,8 @@ class AllyMetrics:
 class AllyAnalysis:
     topic: str  # short phrase; TOPIC_PLACEHOLDER on failure
     classification: TopicClass  # OTHER on failure/unknown
+    # The latest exchange finished a topic. False when missing or malformed.
+    breakpoint: bool = False
 
 
 PLACEHOLDER_ANALYSIS = AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification=TopicClass.OTHER)
@@ -211,7 +215,9 @@ def _coerce_analysis(text: str) -> AllyAnalysis:
     else:
         topic = TOPIC_PLACEHOLDER
 
-    return AllyAnalysis(topic=topic, classification=classification)
+    return AllyAnalysis(
+        topic=topic, classification=classification, breakpoint=obj.get("breakpoint") is True
+    )
 
 
 async def analyze(settings: Settings, messages: list[MessageRow]) -> AllyAnalysis:
@@ -226,10 +232,18 @@ async def analyze(settings: Settings, messages: list[MessageRow]) -> AllyAnalysi
         prompt = f"{transcript}\n\n{_ANALYZE_INSTRUCTION}"
         backend = get_backend(settings)
         text = await backend.complete(settings, prompt=prompt, model=settings.ally_summary_model)
-        return _coerce_analysis(text)
+        analysis = _coerce_analysis(text)
     except Exception:
         logger.warning("ally side-model analysis failed; using placeholder", exc_info=True)
         return PLACEHOLDER_ANALYSIS
+    # Kept for a later eval of the breakpoint classifier.
+    logger.info(
+        "ally breakpoint session=%s classification=%s breakpoint=%s",
+        messages[-1].session_id if messages else None,
+        analysis.classification,
+        analysis.breakpoint,
+    )
+    return analysis
 
 
 def metrics_event(messages: list[MessageRow], now: datetime | None = None) -> AllyMetricsEvent:

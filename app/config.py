@@ -29,6 +29,7 @@ class Settings:
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     blocks_backup_dir: Path = Path("block-backups")
     ally_checkins: bool = True
+    marked_questions: bool = False
 
 
 def _env(name: str) -> str:
@@ -46,7 +47,7 @@ def _env_or_default(name: str, default: str) -> str:
 
 def _env_switch(name: str, default: bool) -> bool:
     """Read an ``on``/``off`` env var. Anything else is a startup error."""
-    value = _env_or_default(name, "on" if default else "off").lower()
+    value = _env_or_default(name, "on" if default else "off")
     if value not in ("on", "off"):
         raise RuntimeError(f"{name} must be 'on' or 'off', got {value!r}")
     return value == "on"
@@ -87,4 +88,5 @@ def load_settings() -> Settings:
         openrouter_base_url=_env_or_default("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
         blocks_backup_dir=Path(_env_or_default("BLOCKS_BACKUP_DIR", "block-backups")),
         ally_checkins=_env_switch("ALLY_CHECKINS", default=True),
+        marked_questions=_env_switch("MARKED_QUESTIONS", default=False),
     )

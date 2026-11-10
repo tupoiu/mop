@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, time
 from pathlib import Path
@@ -407,3 +408,48 @@ def test_summary_event_warning_false_philosophical_late():
     analysis = AllyAnalysis(topic="Free Will", classification=TopicClass.PHILOSOPHICAL)
     event = summary_event([], analysis, window, late)
     assert event.warning is False
+
+
+# --- breakpoint (specs/marked-questions/spec.md) ------------------------------
+
+
+async def test_analyze_asks_for_and_reads_breakpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    capture: list[Any] = []
+    reply = _reply(topic="Async IO", classification=TopicClass.SCIENTIFIC, breakpoint=True)
+    _patch_query(monkeypatch, [_assistant(TextBlock(text=reply))], capture)
+
+    result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
+
+    assert result.breakpoint is True
+    assert '"breakpoint"' in capture[0][0]
+
+
+@pytest.mark.parametrize("value", [None, "true", 1, "yes"])
+async def test_analyze_breakpoint_missing_or_malformed_is_false(
+    monkeypatch: pytest.MonkeyPatch, value: Any
+) -> None:
+    fields: dict[str, Any] = {"topic": "t", "classification": "Scientific"}
+    if value is not None:
+        fields["breakpoint"] = value
+    _patch_query(monkeypatch, [_assistant(TextBlock(text=json.dumps(fields)))])
+
+    result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
+
+    assert result.breakpoint is False
+    assert result.classification is TopicClass.SCIENTIFIC
+
+
+async def test_analyze_logs_the_breakpoint_decision(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    reply = _reply(topic="t", classification=TopicClass.PROGRAMMING_ADJACENT, breakpoint=True)
+    _patch_query(monkeypatch, [_assistant(TextBlock(text=reply))])
+
+    with caplog.at_level(logging.INFO, logger="app.ally"):
+        await analyze(_settings(), [_msg("user", "text", "hi", 1)])
+
+    [record] = [r for r in caplog.records if "breakpoint" in r.getMessage()]
+    assert record.levelno == logging.INFO
+    assert "session=s1" in record.getMessage()
+    assert "classification=Programming-adjacent" in record.getMessage()
+    assert "breakpoint=True" in record.getMessage()
