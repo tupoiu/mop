@@ -709,6 +709,7 @@ button:hover { filter: brightness(1.1); }
   opacity: 0.4;
   cursor: default;
   filter: none;
+}
 
 /* Marked question: a small panel after the reply it follows. */
 .question-panel {
