@@ -1,11 +1,13 @@
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, get_args
 
-DEFAULT_BACKEND = "claude_code"
-BACKEND_NAMES = ("claude_code", "openrouter")
+BackendName = Literal["claude_code", "openrouter"]
+DEFAULT_BACKEND: BackendName = "claude_code"
+BACKEND_NAMES: tuple[BackendName, ...] = get_args(BackendName)
 
-_DEFAULT_SUMMARY_MODELS = {
+_DEFAULT_SUMMARY_MODELS: dict[BackendName, str] = {
     "claude_code": "claude-haiku-4-5-20251001",
     "openrouter": "anthropic/claude-haiku-4.5",
 }
@@ -17,7 +19,7 @@ class Settings:
     anthropic_model: str | None
     ally_late_window: str = "21:30-05:00"
     ally_summary_model: str = "claude-haiku-4-5-20251001"
-    agent_backend: str = DEFAULT_BACKEND
+    agent_backend: BackendName = DEFAULT_BACKEND
     openrouter_api_key: str = ""
     openrouter_model: str = "anthropic/claude-sonnet-4.5"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"

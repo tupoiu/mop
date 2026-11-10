@@ -32,8 +32,8 @@ class SessionRow:
 class MessageRow:
     ord: int
     session_id: str
-    role: str
-    kind: str
+    role: Role
+    kind: Kind
     content_json: str
     created_at: str
 

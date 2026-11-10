@@ -19,12 +19,11 @@ from app import db
 from app.backends import get_backend
 from app.config import Settings
 from app.db import MessageRow
-from app.events import AllyMetricsEvent, AllySummaryEvent
+from app.events import AllyMetricsEvent, AllySummaryEvent, TopicClass
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_CLASSES = ("Programming-adjacent", "Philosophical", "Scientific", "Other")
-WARNING_CLASSES = frozenset({"Programming-adjacent", "Scientific"})
+WARNING_CLASSES = frozenset({TopicClass.PROGRAMMING_ADJACENT, TopicClass.SCIENTIFIC})
 DEFAULT_LATE_WINDOW = "21:30-05:00"
 TOPIC_PLACEHOLDER = "—"
 
@@ -39,7 +38,8 @@ _ANALYZE_INSTRUCTION = (
     "Analyse the conversation transcript above. Respond with STRICT JSON only "
     '(no prose, no markdown fences) of the form '
     '{"topic": "<short phrase>", "classification": "<one of: '
-    'Programming-adjacent, Philosophical, Scientific, Other>"}. '
+    + ", ".join(TopicClass)
+    + '>"}. '
     "The topic is a short phrase naming what the conversation is about."
 )
 
@@ -54,7 +54,10 @@ class AllyMetrics:
 @dataclass(frozen=True)
 class AllyAnalysis:
     topic: str  # short phrase; TOPIC_PLACEHOLDER on failure
-    classification: str  # one of ALLOWED_CLASSES; "Other" on failure/unknown
+    classification: TopicClass  # OTHER on failure/unknown
+
+
+PLACEHOLDER_ANALYSIS = AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification=TopicClass.OTHER)
 
 
 @dataclass(frozen=True)
@@ -156,7 +159,7 @@ def is_in_window(window: LateWindow, now: datetime | None = None) -> bool:
 
 
 def evaluate_warning(
-    classification: str,
+    classification: TopicClass,
     window: LateWindow,
     now: datetime | None = None,
 ) -> bool:
@@ -194,13 +197,13 @@ def _coerce_analysis(text: str) -> AllyAnalysis:
     """Parse a side-model response into a validated :class:`AllyAnalysis`."""
     obj = _extract_json_object(text)
     if obj is None:
-        return AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Other")
+        return PLACEHOLDER_ANALYSIS
 
     raw_class = obj.get("classification")
-    if isinstance(raw_class, str) and raw_class in ALLOWED_CLASSES:
-        classification = raw_class
+    if isinstance(raw_class, str) and raw_class in list(TopicClass):
+        classification = TopicClass(raw_class)
     else:
-        classification = "Other"
+        classification = TopicClass.OTHER
 
     raw_topic = obj.get("topic")
     if isinstance(raw_topic, str) and raw_topic.strip():
@@ -215,8 +218,8 @@ async def analyze(settings: Settings, messages: list[MessageRow]) -> AllyAnalysi
     """Classify the conversation topic via a single side-model call.
 
     Never raises to the caller: any failure (network, SDK, malformed/empty
-    output, unknown class) collapses to ``AllyAnalysis(TOPIC_PLACEHOLDER,
-    "Other")`` (Reqs 2.3, 3.3). The timeout is the caller's responsibility.
+    output, unknown class) collapses to :data:`PLACEHOLDER_ANALYSIS`
+    (Reqs 2.3, 3.3). The timeout is the caller's responsibility.
     """
     try:
         transcript = _build_transcript(messages)
@@ -226,7 +229,7 @@ async def analyze(settings: Settings, messages: list[MessageRow]) -> AllyAnalysi
         return _coerce_analysis(text)
     except Exception:
         logger.warning("ally side-model analysis failed; using placeholder", exc_info=True)
-        return AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Other")
+        return PLACEHOLDER_ANALYSIS
 
 
 def metrics_event(messages: list[MessageRow], now: datetime | None = None) -> AllyMetricsEvent:

@@ -13,6 +13,7 @@ from app.backends.base import AssistantText, Completed, Delta
 from app.backends.openrouter import OpenRouterBackend, build_messages
 from app.config import Settings
 from app.db import MessageRow
+from app.events import TopicClass
 
 
 def _settings(backend: str = "openrouter", **overrides: Any) -> Settings:
@@ -40,7 +41,7 @@ def _msg(role: str, text: str, ord_: int = 1, kind: str = "text") -> MessageRow:
 @pytest.fixture(autouse=True)
 def _stub_analyze(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
-        return AllyAnalysis(topic="Test topic", classification="Other")
+        return AllyAnalysis(topic="Test topic", classification=TopicClass.OTHER)
 
     monkeypatch.setattr("app.ally.analyze", fake_analyze)
 

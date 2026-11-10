@@ -26,6 +26,8 @@ from app.backends import get_backend
 from app.backends.base import WebAccess
 from app.config import Settings, load_settings
 from app.db import (
+    Kind,
+    Role,
     append_message,
     create_session,
     get_session,
@@ -61,8 +63,8 @@ class _ModelOut(TypedDict):
 class _MessageOut(TypedDict):
     ord: int
     session_id: str
-    role: str
-    kind: str
+    role: Role
+    kind: Kind
     content_json: str
     created_at: str
 

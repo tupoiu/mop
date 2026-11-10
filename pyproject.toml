@@ -95,8 +95,8 @@ DEP004 = ["playwright"]
 paths = ["app"]
 # FastAPI registers these handlers through decorators.
 ignore_decorators = ["@_api.*", "@application.middleware"]
-# Response fields read by serialisation, not attribute access.
-ignore_names = ["uk_time", "ally_model"]
+# Response fields read by serialisation, and enum members reached by iteration.
+ignore_names = ["uk_time", "ally_model", "PHILOSOPHICAL"]
 
 [tool.mypy]
 python_version = "3.11"

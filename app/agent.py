@@ -144,7 +144,7 @@ async def stream_turn(
                     # Timeout or any failure → graceful placeholder; the panel
                     # and DoneEvent still emit (Reqs 2.3, 3.3, 8.3).
                     analysis_task.cancel()
-                    analysis = ally.AllyAnalysis(ally.TOPIC_PLACEHOLDER, "Other")
+                    analysis = ally.PLACEHOLDER_ANALYSIS
                 if session.title is None and analysis.topic != ally.TOPIC_PLACEHOLDER:
                     await db.update_session_title(db_path, session.id, analysis.topic)
 

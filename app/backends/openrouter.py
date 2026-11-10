@@ -13,7 +13,7 @@ import httpx
 
 from app.backends.base import DEFAULT_WEB, AssistantText, BackendEvent, Completed, Delta, WebAccess
 from app.config import Settings
-from app.db import MessageRow, message_text
+from app.db import MessageRow, Role, message_text
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ _HISTORY_MESSAGE_CAP = 60
 
 
 class _ChatMessage(TypedDict):
-    role: str
+    role: Role
     content: str
 
 

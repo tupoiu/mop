@@ -22,6 +22,7 @@ from app.backends.base import WebAccess
 from app.backends.claude_code import build_options
 from app.config import Settings
 from app.db import SessionRow
+from app.events import TopicClass
 
 
 @pytest.fixture(autouse=True)
@@ -32,7 +33,7 @@ def _stub_analyze(monkeypatch: pytest.MonkeyPatch) -> None:
     """
 
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
-        return AllyAnalysis(topic="Test topic", classification="Other")
+        return AllyAnalysis(topic="Test topic", classification=TopicClass.OTHER)
 
     monkeypatch.setattr("app.ally.analyze", fake_analyze)
 
@@ -350,7 +351,7 @@ async def test_summary_event_precedes_done_and_carries_analysis_and_refreshed_me
     await _persist_user_text(db_path, session.id, "hello there")
 
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
-        return AllyAnalysis(topic="ethical hdmi cables", classification="Philosophical")
+        return AllyAnalysis(topic="ethical hdmi cables", classification=TopicClass.PHILOSOPHICAL)
 
     monkeypatch.setattr("app.ally.analyze", fake_analyze)
 
@@ -364,7 +365,7 @@ async def test_summary_event_precedes_done_and_carries_analysis_and_refreshed_me
     assert kinds[-2:] == ["AllySummaryEvent", "DoneEvent"]
     summary = events[-2]
     assert summary.topic == "ethical hdmi cables"  # type: ignore[attr-defined]
-    assert summary.classification == "Philosophical"  # type: ignore[attr-defined]
+    assert summary.classification is TopicClass.PHILOSOPHICAL  # type: ignore[attr-defined]
     # Refreshed metrics include the assistant reply persisted during the turn.
     assert summary.message_count == 2  # type: ignore[attr-defined]
     assert summary.user_words == 2  # type: ignore[attr-defined]
@@ -394,7 +395,7 @@ async def test_summary_warning_true_when_in_window_and_scientific(
     session = await db.create_session(db_path, title="t")
 
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
-        return AllyAnalysis(topic="protein folding", classification="Scientific")
+        return AllyAnalysis(topic="protein folding", classification=TopicClass.SCIENTIFIC)
 
     monkeypatch.setattr("app.ally.analyze", fake_analyze)
     monkeypatch.setattr("app.ally.is_in_window", lambda window, now=None: True)
@@ -416,7 +417,7 @@ async def test_summary_warning_false_when_outside_window(
     session = await db.create_session(db_path, title="t")
 
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
-        return AllyAnalysis(topic="protein folding", classification="Scientific")
+        return AllyAnalysis(topic="protein folding", classification=TopicClass.SCIENTIFIC)
 
     monkeypatch.setattr("app.ally.analyze", fake_analyze)
     monkeypatch.setattr("app.ally.is_in_window", lambda window, now=None: False)
@@ -439,7 +440,7 @@ async def test_analysis_timeout_falls_back_to_placeholder(
 
     async def slow_analyze(settings: Any, messages: Any) -> AllyAnalysis:
         await asyncio.sleep(10)
-        return AllyAnalysis(topic="never", classification="Scientific")
+        return AllyAnalysis(topic="never", classification=TopicClass.SCIENTIFIC)
 
     monkeypatch.setattr("app.ally.analyze", slow_analyze)
     monkeypatch.setattr("app.agent.ANALYSIS_TIMEOUT_SECONDS", 0.01)
@@ -456,7 +457,7 @@ async def test_analysis_timeout_falls_back_to_placeholder(
     from app.ally import TOPIC_PLACEHOLDER
 
     assert summary.topic == TOPIC_PLACEHOLDER  # type: ignore[attr-defined]
-    assert summary.classification == "Other"  # type: ignore[attr-defined]
+    assert summary.classification is TopicClass.OTHER  # type: ignore[attr-defined]
     # No orphaned side-model task should survive the turn.
     pending = [t for t in asyncio.all_tasks() if not t.done()]
     assert all(t is asyncio.current_task() for t in pending)

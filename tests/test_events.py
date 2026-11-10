@@ -8,6 +8,7 @@ from app.events import (
     TextEvent,
     ToolCallEvent,
     ToolResultEvent,
+    TopicClass,
     serialize,
 )
 
@@ -122,7 +123,7 @@ def test_ally_summary_event_roundtrip():
     raw = serialize(
         AllySummaryEvent(
             topic="Holiday booking",
-            classification="travel",
+            classification=TopicClass.SCIENTIFIC,
             agent_words=120,
             user_words=45,
             message_count=8,
@@ -134,7 +135,7 @@ def test_ally_summary_event_roundtrip():
     assert kind == "ally_summary"
     assert data == {
         "topic": "Holiday booking",
-        "classification": "travel",
+        "classification": TopicClass.SCIENTIFIC.value,
         "agent_words": 120,
         "user_words": 45,
         "message_count": 8,

@@ -8,13 +8,12 @@ import pytest
 from claude_agent_sdk import AssistantMessage, TextBlock
 
 from app.ally import (
-    ALLOWED_CLASSES,
     DEFAULT_LATE_WINDOW,
     TOPIC_PLACEHOLDER,
-    WARNING_CLASSES,
     AllyAnalysis,
     AllyMetrics,
     LateWindow,
+    _try_parse_window,
     analyze,
     compute_metrics,
     current_uk_time,
@@ -26,7 +25,7 @@ from app.ally import (
 )
 from app.config import Settings
 from app.db import MessageRow
-from app.events import AllyMetricsEvent, AllySummaryEvent
+from app.events import AllyMetricsEvent, AllySummaryEvent, TopicClass
 
 
 def _msg(role: str, kind: str, text: str | None = None, ord_: int = 0) -> MessageRow:
@@ -47,21 +46,13 @@ def _msg(role: str, kind: str, text: str | None = None, ord_: int = 0) -> Messag
 # --- Module-level constants -------------------------------------------------
 
 
-def test_constants():
-    assert ALLOWED_CLASSES == (
-        "Programming-adjacent",
-        "Philosophical",
-        "Scientific",
-        "Other",
-    )
-    assert frozenset({"Programming-adjacent", "Scientific"}) == WARNING_CLASSES
-    assert DEFAULT_LATE_WINDOW == "21:30-05:00"
-    assert TOPIC_PLACEHOLDER == "—"
+def test_default_late_window_is_valid():
+    assert _try_parse_window(DEFAULT_LATE_WINDOW) is not None
 
 
 def test_dataclasses_are_frozen():
     metrics = AllyMetrics(agent_words=1, user_words=2, message_count=3)
-    analysis = AllyAnalysis(topic="x", classification="Other")
+    analysis = AllyAnalysis(topic="x", classification=TopicClass.OTHER)
     window = LateWindow(start=time(21, 30), end=time(5, 0))
     assert metrics.agent_words == 1
     assert analysis.topic == "x"
@@ -133,20 +124,23 @@ def test_parse_late_window_valid():
 
 def test_parse_late_window_invalid_falls_back_to_default():
     window = parse_late_window("not-a-window")
-    assert window == LateWindow(start=time(21, 30), end=time(5, 0))
+    assert window == _try_parse_window(DEFAULT_LATE_WINDOW)
 
 
 def test_parse_late_window_empty_falls_back_to_default():
     window = parse_late_window("")
-    assert window == LateWindow(start=time(21, 30), end=time(5, 0))
+    assert window == _try_parse_window(DEFAULT_LATE_WINDOW)
 
 
 def test_parse_late_window_out_of_range_falls_back():
     window = parse_late_window("25:00-30:00")
-    assert window == LateWindow(start=time(21, 30), end=time(5, 0))
+    assert window == _try_parse_window(DEFAULT_LATE_WINDOW)
 
 
 # --- is_in_window -----------------------------------------------------------
+
+
+_LATE = LateWindow(start=time(21, 30), end=time(5, 0))
 
 
 def _at(hhmm: tuple[int, int]) -> datetime:
@@ -155,19 +149,19 @@ def _at(hhmm: tuple[int, int]) -> datetime:
 
 
 def test_is_in_window_midnight_crossing_inside():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)  # 21:30-05:00
+    window = _LATE
     assert is_in_window(window, _at((22, 0))) is True
     assert is_in_window(window, _at((3, 0))) is True
 
 
 def test_is_in_window_midnight_crossing_outside():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)
+    window = _LATE
     assert is_in_window(window, _at((12, 0))) is False
     assert is_in_window(window, _at((6, 0))) is False
 
 
 def test_is_in_window_boundaries():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)
+    window = _LATE
     assert is_in_window(window, _at((21, 30))) is True  # start inclusive
     assert is_in_window(window, _at((5, 0))) is False  # end exclusive
 
@@ -183,18 +177,18 @@ def test_is_in_window_non_crossing():
 
 
 def test_evaluate_warning_matrix_inside_window():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)
+    window = _LATE
     inside = _at((23, 0))
-    assert evaluate_warning("Programming-adjacent", window, inside) is True
-    assert evaluate_warning("Scientific", window, inside) is True
-    assert evaluate_warning("Philosophical", window, inside) is False
-    assert evaluate_warning("Other", window, inside) is False
+    assert evaluate_warning(TopicClass.PROGRAMMING_ADJACENT, window, inside) is True
+    assert evaluate_warning(TopicClass.SCIENTIFIC, window, inside) is True
+    assert evaluate_warning(TopicClass.PHILOSOPHICAL, window, inside) is False
+    assert evaluate_warning(TopicClass.OTHER, window, inside) is False
 
 
 def test_evaluate_warning_matrix_outside_window():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)
+    window = _LATE
     outside = _at((12, 0))
-    for cls in ALLOWED_CLASSES:
+    for cls in TopicClass:
         assert evaluate_warning(cls, window, outside) is False
 
 
@@ -222,6 +216,10 @@ def _assistant(*blocks: Any) -> AssistantMessage:
     )
 
 
+def _reply(**fields: Any) -> str:
+    return json.dumps(fields)
+
+
 def _patch_query(
     monkeypatch: pytest.MonkeyPatch,
     messages: list[Any],
@@ -239,10 +237,30 @@ def _patch_query(
 async def test_analyze_valid_json(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_query(
         monkeypatch,
-        [_assistant(TextBlock(text='{"topic": "Async IO", "classification": "Scientific"}'))],
+        [
+            _assistant(
+                TextBlock(text=_reply(topic="Async IO", classification=TopicClass.SCIENTIFIC))
+            )
+        ],
     )
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(topic="Async IO", classification="Scientific")
+    assert result == AllyAnalysis(topic="Async IO", classification=TopicClass.SCIENTIFIC)
+
+
+@pytest.mark.parametrize("cls", list(TopicClass))
+async def test_analyze_accepts_every_topic_class(
+    monkeypatch: pytest.MonkeyPatch, cls: TopicClass
+) -> None:
+    capture: list[Any] = []
+    _patch_query(
+        monkeypatch,
+        [_assistant(TextBlock(text=_reply(topic="t", classification=cls)))],
+        capture=capture,
+    )
+    result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
+    assert result.classification is cls
+    prompt, _ = capture[0]
+    assert cls.value in prompt
 
 
 async def test_analyze_json_wrapped_in_prose(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,14 +269,17 @@ async def test_analyze_json_wrapped_in_prose(monkeypatch: pytest.MonkeyPatch) ->
         [
             _assistant(
                 TextBlock(
-                    text='Sure! Here is the result:\n```json\n'
-                    '{"topic": "Recursion", "classification": "Programming-adjacent"}\n```'
+                    text="Sure! Here is the result:\n```json\n"
+                    + _reply(topic="Recursion", classification=TopicClass.PROGRAMMING_ADJACENT)
+                    + "\n```"
                 )
             )
         ],
     )
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(topic="Recursion", classification="Programming-adjacent")
+    assert result == AllyAnalysis(
+        topic="Recursion", classification=TopicClass.PROGRAMMING_ADJACENT
+    )
 
 
 async def test_analyze_uses_summary_model_and_caps_transcript(
@@ -267,7 +288,7 @@ async def test_analyze_uses_summary_model_and_caps_transcript(
     capture: list[Any] = []
     _patch_query(
         monkeypatch,
-        [_assistant(TextBlock(text='{"topic": "x", "classification": "Other"}'))],
+        [_assistant(TextBlock(text=_reply(topic="x", classification=TopicClass.OTHER)))],
         capture=capture,
     )
     settings = Settings(
@@ -287,13 +308,13 @@ async def test_analyze_uses_summary_model_and_caps_transcript(
 async def test_analyze_malformed_json_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_query(monkeypatch, [_assistant(TextBlock(text="not json at all"))])
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Other")
+    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification=TopicClass.OTHER)
 
 
 async def test_analyze_empty_output_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_query(monkeypatch, [_assistant()])
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Other")
+    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification=TopicClass.OTHER)
 
 
 async def test_analyze_unknown_classification_coerced(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -302,16 +323,18 @@ async def test_analyze_unknown_classification_coerced(monkeypatch: pytest.Monkey
         [_assistant(TextBlock(text='{"topic": "Cooking", "classification": "Culinary"}'))],
     )
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(topic="Cooking", classification="Other")
+    assert result == AllyAnalysis(topic="Cooking", classification=TopicClass.OTHER)
 
 
 async def test_analyze_missing_topic_uses_placeholder(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_query(
         monkeypatch,
-        [_assistant(TextBlock(text='{"classification": "Philosophical"}'))],
+        [_assistant(TextBlock(text=_reply(classification=TopicClass.PHILOSOPHICAL)))],
     )
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Philosophical")
+    assert result == AllyAnalysis(
+        topic=TOPIC_PLACEHOLDER, classification=TopicClass.PHILOSOPHICAL
+    )
 
 
 async def test_analyze_query_raises_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,17 +344,17 @@ async def test_analyze_query_raises_falls_back(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr("app.backends.claude_code.query", boom)
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification="Other")
+    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification=TopicClass.OTHER)
 
 
 async def test_analyze_clamps_overly_long_topic(monkeypatch: pytest.MonkeyPatch) -> None:
     long_topic = "z" * 500
     _patch_query(
         monkeypatch,
-        [_assistant(TextBlock(text=json.dumps({"topic": long_topic, "classification": "Other"})))],
+        [_assistant(TextBlock(text=_reply(topic=long_topic, classification=TopicClass.OTHER)))],
     )
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result.classification == "Other"
+    assert result.classification is TopicClass.OTHER
     assert len(result.topic) < len(long_topic)
 
 
@@ -356,14 +379,14 @@ def test_metrics_event_builds_counts_and_time():
 
 
 def test_summary_event_warning_true_for_late_scientific():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)
+    window = _LATE
     late = _at((23, 0))
     messages = [_msg("user", "text", "two words", 1)]
-    analysis = AllyAnalysis(topic="Quantum", classification="Scientific")
+    analysis = AllyAnalysis(topic="Quantum", classification=TopicClass.SCIENTIFIC)
     event = summary_event(messages, analysis, window, late)
     assert isinstance(event, AllySummaryEvent)
     assert event.topic == "Quantum"
-    assert event.classification == "Scientific"
+    assert event.classification is TopicClass.SCIENTIFIC
     assert event.user_words == 2
     assert event.message_count == 1
     assert event.uk_time == "23:00"
@@ -371,16 +394,16 @@ def test_summary_event_warning_true_for_late_scientific():
 
 
 def test_summary_event_warning_false_daytime():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)
+    window = _LATE
     day = _at((12, 0))
-    analysis = AllyAnalysis(topic="Quantum", classification="Scientific")
+    analysis = AllyAnalysis(topic="Quantum", classification=TopicClass.SCIENTIFIC)
     event = summary_event([], analysis, window, day)
     assert event.warning is False
 
 
 def test_summary_event_warning_false_philosophical_late():
-    window = parse_late_window(DEFAULT_LATE_WINDOW)
+    window = _LATE
     late = _at((23, 0))
-    analysis = AllyAnalysis(topic="Free Will", classification="Philosophical")
+    analysis = AllyAnalysis(topic="Free Will", classification=TopicClass.PHILOSOPHICAL)
     event = summary_event([], analysis, window, late)
     assert event.warning is False
