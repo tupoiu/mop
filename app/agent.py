@@ -131,6 +131,13 @@ async def stream_turn(
                     message_ord=row.ord,
                 )
             elif isinstance(event, Completed):
+                logger.info(
+                    "turn complete session=%s backend_session=%s is_error=%s usage=%s",
+                    session.id,
+                    event.session_id,
+                    event.is_error,
+                    event.usage,
+                )
                 if not sdk_session_id_persisted:
                     await db.update_session_sdk_id(db_path, session.id, event.session_id)
                     sdk_session_id_persisted = True

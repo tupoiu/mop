@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -287,6 +288,26 @@ async def test_done_event_carries_usage_and_session_id(
     assert done.session_id == "sdk-Z"  # type: ignore[attr-defined]
     assert done.usage == {"input_tokens": 99, "output_tokens": 11}  # type: ignore[attr-defined]
     assert done.is_error is False  # type: ignore[attr-defined]
+
+
+async def test_completed_turn_logs_one_info_line(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    session = await db.create_session(db_path, title="t")
+    usage = {"input_tokens": 7, "output_tokens": 3}
+    _patch_query(monkeypatch, [_result(session_id="sdk-L", is_error=True, usage=usage)])
+
+    with caplog.at_level(logging.INFO, logger="app.agent"):
+        _ = [ev async for ev in stream_turn(_settings(), db_path, session, "hi")]
+
+    records = [r for r in caplog.records if r.name == "app.agent"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.INFO
+    message = records[0].getMessage()
+    assert session.id in message
+    assert "sdk-L" in message
+    assert "is_error=True" in message
+    assert str(usage) in message
 
 
 async def test_subsequent_turn_touches_session_without_overwriting_sdk_id(
