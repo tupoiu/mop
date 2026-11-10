@@ -24,6 +24,13 @@ function renderComposerBusy() {
   button.classList.toggle("stop", busy);
 }
 
+// The composer grows with its text, up to the CSS max-height.
+function fitComposer() {
+  const input = document.getElementById("composer-input");
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight + 2}px`;
+}
+
 async function submitComposer() {
   if (isBusy()) {
     stopTurn();
@@ -34,6 +41,7 @@ async function submitComposer() {
   if (!content) return;
   if (!state.activeSessionId) await createSession();
   input.value = "";
+  fitComposer();
   addUserBubble(content);
   await streamTurn(state.activeSessionId, content, renderComposerBusy);
 }
@@ -67,6 +75,7 @@ async function init() {
     .getElementById("random-words")
     .addEventListener("click", () => addRandomWords(document.getElementById("composer-input")));
 
+  document.getElementById("composer-input").addEventListener("input", fitComposer);
   document.getElementById("composer-input").addEventListener("keydown", (e) => {
     // Enter during IME composition confirms the candidate. It must not send.
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {

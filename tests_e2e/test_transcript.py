@@ -96,3 +96,30 @@ def test_open_chat_survives_a_reload(page: Page, stub_url: str) -> None:
     page.reload()
     expect(page.locator("#session-list li.active")).to_have_text("Stored history")
     expect(page.locator(".bubble.user")).to_have_text(["look it up"])
+
+
+def test_reselecting_a_chat_mid_turn_keeps_the_full_reply(page: Page, stub_url: str) -> None:
+    """A redraw during a turn drops streamed text. The turn's end must restore it."""
+    page.goto(f"{stub_url}/")
+    slow = page.locator("#session-list li", has_text="Slow reply")
+    slow.click()
+    page.locator("#composer-input").fill("take your time")
+    page.locator("#composer-input").press("Enter")
+    expect(page.locator(".bubble.assistant")).to_have_text(["Hello"])
+
+    # Leave and come back: the pane is redrawn from stored rows (none in the stub).
+    page.locator("#session-list li", has_text="Stored history").click()
+    expect(page.locator(".bubble.user")).to_have_text(["look it up"])
+    expect(page.locator("#composer-send")).to_have_text("Send")
+    slow.click()
+    expect(page.locator(".bubble")).to_have_count(0)
+    expect(page.locator("#composer-send")).to_have_text("Stop")
+
+
+def test_composer_grows_with_its_text(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
+    composer = page.locator("#composer-input")
+    before = composer.bounding_box()
+    composer.fill("one\ntwo\nthree\nfour\nfive\nsix")
+    after = composer.bounding_box()
+    assert before and after and after["height"] > before["height"] + 40

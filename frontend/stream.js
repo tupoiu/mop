@@ -76,7 +76,10 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
   showPending();
   // Paint only while this chat is on screen. The turn itself runs to the end.
   const visible = () => state.activeSessionId === sessionId;
-  let leftView = false;
+  // Any chat switch redraws the pane from stored rows. Streamed text is then missing.
+  let redrawn = false;
+  const onSwitch = () => (redrawn = true);
+  document.addEventListener("mop:active-session", onSwitch);
 
   try {
     const resp = await fetch(`/api/sessions/${sessionId}/messages`, {
@@ -101,10 +104,7 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
       return;
     }
     for await (const { type, data } of sseEvents(resp.body)) {
-      if (!visible()) {
-        leftView = true;
-        continue;
-      }
+      if (!visible()) continue;
       if (type === "done") break;
       const handle = HANDLERS[type];
       if (handle) handle(data);
@@ -115,12 +115,12 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
     if (err.name === "AbortError") addNotice("Stopped.");
     else addNotice(`Error: ${err.message}`, { error: true });
   } finally {
+    document.removeEventListener("mop:active-session", onSwitch);
     state.turns.delete(sessionId);
     onBusyChange();
     if (visible()) {
       endTurn();
-      // Text that streamed while the user was in another chat was not painted.
-      if (leftView) await selectSession(sessionId);
+      if (redrawn) await selectSession(sessionId);
     }
     await loadSessions().catch(() => {});
   }
