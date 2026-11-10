@@ -1,6 +1,7 @@
 // Entry point: wires the composer, the keybinds and the first load.
 
 import { loadModelLine } from "./ally.js";
+import { isCheckinOpen, watchCheckins } from "./checkins.js";
 import { watchPalette } from "./palette.js";
 import {
   createSession,
@@ -32,19 +33,23 @@ function fitComposer() {
   input.style.height = `${input.scrollHeight + 2}px`;
 }
 
+// Resolves to true when a message was sent.
 async function submitComposer() {
   if (isBusy()) {
     stopTurn();
-    return;
+    return false;
   }
+  // An open check-in holds the message until it is acknowledged.
+  if (isCheckinOpen()) return false;
   const input = document.getElementById("composer-input");
   const content = input.value.trim();
-  if (!content) return;
+  if (!content) return false;
   if (!state.activeSessionId) await createSession();
   input.value = "";
   fitComposer();
   addUserBubble(content);
-  await streamTurn(state.activeSessionId, content, renderComposerBusy);
+  streamTurn(state.activeSessionId, content, renderComposerBusy);
+  return true;
 }
 
 // Alt+Up / Alt+Down and Ctrl+PageUp / Ctrl+PageDown move between chats.
@@ -68,6 +73,7 @@ async function init() {
   watchPalette();
   watchChatKeys();
   watchVoice(submitComposer);
+  watchCheckins();
   await loadSessions();
   await loadModelLine();
 

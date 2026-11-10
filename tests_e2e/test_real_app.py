@@ -8,6 +8,7 @@ model is called.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -84,9 +85,9 @@ def _serve(app: FastAPI | str, port: int) -> uvicorn.Server:
     return server
 
 
-@pytest.fixture(scope="module")
-def app_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    data_dir: Path = tmp_path_factory.mktemp("mop")
+@contextlib.contextmanager
+def real_app(data_dir: Path, **extra_env: str) -> Iterator[str]:
+    """Run the real app on a temp database and yield its URL."""
     provider_port, app_port = _free_port(), _free_port()
     env = {
         "AGENT_BACKEND": "openrouter",
@@ -94,6 +95,7 @@ def app_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         "OPENROUTER_BASE_URL": f"http://127.0.0.1:{provider_port}",
         "CONVERSATIONS_DB_PATH": str(data_dir / "conversations.db"),
         "BLOCKS_BACKUP_DIR": str(data_dir / "block-backups"),
+        **extra_env,
     }
     saved = {key: os.environ.get(key) for key in env}
     os.environ.update(env)
@@ -113,6 +115,13 @@ def app_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+@pytest.fixture(scope="module")
+def app_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    # Check-ins depend on the time of day. They have their own module.
+    with real_app(tmp_path_factory.mktemp("mop"), ALLY_CHECKINS="off") as url:
+        yield url
 
 
 def test_a_turn_streams_persists_and_titles_the_chat(page: Page, app_url: str) -> None:

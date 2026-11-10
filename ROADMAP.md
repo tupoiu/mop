@@ -26,7 +26,7 @@ For many cases, AI should be an ally, not an impartial party.
   - The current time in the UK (use python for this)
   - The current length of the conversation in words/and messages (e.g. "10000/300W (A/U), 50M" for a conversation with 10000 words from the agent, 300 from the user, and 50 messages)
 
-- **Ally summary extensions** As well as the basic functionality about sleeping and length of time, it would be nice to be forced to stop and be aware of e.g. whether I've eaten, whether I've been on a walk before noon (on a non-work day). In addition it would be worth thinking about the question of dependence and how not to depend on AI to look after myself, but instead look after myself naturally. This could be done by asking leading questions like "Are you forgetting something?" or "Are you in the right place?"
+- **Ally summary extensions** Status: V1 built as check-ins — one leading question at set times, Send held until acknowledged, at most once a day each (`specs/ally-checkins/spec.md`, `ALLY_CHECKINS=off` to disable). Original note: As well as the basic functionality about sleeping and length of time, it would be nice to be forced to stop and be aware of e.g. whether I've eaten, whether I've been on a walk before noon (on a non-work day). In addition it would be worth thinking about the question of dependence and how not to depend on AI to look after myself, but instead look after myself naturally. This could be done by asking leading questions like "Are you forgetting something?" or "Are you in the right place?"
 
 ### Sandboxed building of HTML blocks and contraptions
 

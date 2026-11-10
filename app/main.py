@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 from typing_extensions import TypedDict
 
-from app import agent, block_routes, tools
+from app import agent, block_routes, checkin_routes, tools
 from app.backends import get_backend
 from app.backends.base import WebAccess
 from app.config import Settings, load_settings
@@ -404,6 +404,7 @@ def create_app() -> FastAPI:
     application.include_router(_api)
     application.include_router(block_routes.api)
     application.include_router(block_routes.pages)
+    application.include_router(checkin_routes.api)
 
     application.mount(
         "/",

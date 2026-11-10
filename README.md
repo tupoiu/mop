@@ -152,6 +152,7 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 | `OPENROUTER_MODEL` | No | `anthropic/claude-sonnet-4.5` | OpenRouter model slug. |
 | `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` | OpenRouter API base URL. |
 | `CONVERSATIONS_DB_PATH` | No | `./conversations.db` | Path to the SQLite conversation store. Override to point at a mounted volume in hosted environments. |
+| `ALLY_CHECKINS` | No | `on` | `on` or `off`. The Ally asks one leading question at certain times of day and blocks Send until it is acknowledged. See `specs/ally-checkins/spec.md`. |
 | `BLOCKS_BACKUP_DIR` | No | `./block-backups` | Where every HTML block version is also written as gzip. `scripts/restore_blocks.py` rebuilds the block tables from it. |
 | `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier, `claude_code` backend only. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
 | `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mop.example.com`. |

@@ -82,7 +82,7 @@ function createSpeaker(onIdle) {
 
 // --- Voice mode ---
 
-// `submit` sends the composer's text as a normal message.
+// `submit` sends the composer's text as a normal message. It resolves to true if it sent.
 export function watchVoice(submit) {
   const button = document.getElementById("voice-toggle");
   if (!button) return;
@@ -125,7 +125,10 @@ export function watchVoice(submit) {
       if (final && heard.trim()) {
         setState("busy");
         speaker = createSpeaker(listen);
-        submit();
+        // Nothing was sent (a check-in holds the composer): no reply will come.
+        Promise.resolve(submit()).then((sent) => {
+          if (!sent) leave();
+        });
       } else {
         listen();
       }

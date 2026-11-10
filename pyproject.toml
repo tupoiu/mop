@@ -106,6 +106,7 @@ ignore_names = [
     "mop_block",
     "mop_block_request",
     "own",
+    "checkin",
 ]
 
 [tool.mypy]
@@ -181,11 +182,11 @@ type = "layers"
 containers = ["app"]
 layers = [
     "main",
-    "block_routes | agent",
+    "block_routes | checkin_routes | agent",
     "ally",
     "backends",
     "tools | db | events | config",
-    "blocks | snippet",
+    "blocks | checkins | snippet",
 ]
 # A new module must be given a layer.
 exhaustive = true

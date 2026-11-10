@@ -47,6 +47,10 @@
 
     <main class="main-pane">
       <section id="conversation" class="conversation"></section>
+      <div id="checkin" class="checkin" role="alertdialog" aria-labelledby="checkin-question" hidden>
+        <span id="checkin-question" class="checkin-question"></span>
+        <button id="checkin-ack" class="bar-button" type="button">I've thought about it</button>
+      </div>
       <form id="composer" class="composer">
         <textarea id="composer-input" rows="2" placeholder="Send a message"></textarea>
         <button id="composer-send" type="submit">Send</button>

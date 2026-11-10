@@ -11,6 +11,7 @@ from typing import Literal
 import aiosqlite
 
 from app.blocks import SCHEMA as BLOCKS_SCHEMA
+from app.checkins import SCHEMA as CHECKINS_SCHEMA
 from app.snippet import find_match, make_snippet
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ async def init_db(path: Path) -> None:
         await conn.execute("PRAGMA foreign_keys=ON")
         await conn.executescript(_SCHEMA)
         await conn.executescript(BLOCKS_SCHEMA)
+        await conn.executescript(CHECKINS_SCHEMA)
         await conn.commit()
 
 

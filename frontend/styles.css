@@ -685,3 +685,28 @@ button:hover { filter: brightness(1.1); }
 #voice-toggle[data-state="busy"] {
   color: var(--match-exact);
 }
+
+/* Ally check-in: a question above the composer. Send waits for the button. */
+.checkin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--match-close);
+  background: var(--panel);
+}
+
+.checkin[hidden] { display: none; }
+
+.checkin-question {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+#composer-send:disabled {
+  opacity: 0.4;
+  cursor: default;
+  filter: none;
+}
