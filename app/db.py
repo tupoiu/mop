@@ -11,6 +11,7 @@ from typing import Literal
 import aiosqlite
 
 from app.blocks import SCHEMA as BLOCKS_SCHEMA
+from app.snippet import find_match, make_snippet
 
 logger = logging.getLogger(__name__)
 
@@ -235,3 +236,69 @@ def message_text(message: MessageRow) -> str:
         )
         return ""
     return text
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    session_id: str
+    session_title: str | None
+    ord: int
+    role: str
+    created_at: str
+    snippet: str
+    match_start: int
+    match_end: int
+
+
+def _like_pattern(query: str) -> str:
+    r"""Wrap ``query`` in ``%`` so LIKE matches it anywhere, literally.
+
+    ``\``, ``%`` and ``_`` are escaped with ``\`` (see ESCAPE in the SQL).
+    """
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+# CASE skips json_extract on malformed rows. It would raise on them.
+_SEARCH_SQL = """
+SELECT m.session_id, s.title, m.ord, m.role, m.created_at,
+       CASE WHEN json_valid(m.content_json)
+            THEN json_extract(m.content_json, '$.text') END AS text
+FROM messages m
+JOIN sessions s ON s.id = m.session_id
+WHERE m.kind = 'text' AND text LIKE ? ESCAPE '\\'
+ORDER BY m.ord DESC
+LIMIT ?
+"""
+
+
+async def search_messages(path: Path, query: str, limit: int = 50) -> list[SearchHit]:
+    """Case-insensitive substring search over text rows, newest first.
+
+    Case folding is ASCII-only, as SQLite's LIKE is. One hit per message.
+    """
+    if not query:
+        return []
+    async with _connect(path) as conn:
+        cursor = await conn.execute(_SEARCH_SQL, (_like_pattern(query), limit))
+        rows = await cursor.fetchall()
+    hits: list[SearchHit] = []
+    for session_id, title, ord_, role, created_at, text in rows:
+        if not isinstance(text, str):
+            continue
+        # LIKE and find_match fold case the same way, so a miss is not expected.
+        span = find_match(text, query) or (0, 0)
+        snippet = make_snippet(text, *span)
+        hits.append(
+            SearchHit(
+                session_id=session_id,
+                session_title=title,
+                ord=ord_,
+                role=role,
+                created_at=created_at,
+                snippet=snippet.text,
+                match_start=snippet.match_start,
+                match_end=snippet.match_end,
+            )
+        )
+    return hits

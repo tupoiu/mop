@@ -6,7 +6,9 @@ import aiosqlite
 import pytest
 
 from app.db import (
+    Kind,
     MessageRow,
+    Role,
     SessionRow,
     append_message,
     create_session,
@@ -14,6 +16,7 @@ from app.db import (
     init_db,
     list_messages,
     list_sessions,
+    search_messages,
     touch_session,
     update_session_sdk_id,
 )
@@ -151,3 +154,120 @@ async def test_append_message_rejects_invalid_kind(db_path: Path) -> None:
             kind="garbage",  # type: ignore[arg-type]
             content_json="{}",
         )
+
+
+# ---------------------------------------------------------------------------
+# search_messages
+# ---------------------------------------------------------------------------
+
+
+async def _text(db_path: Path, session_id: str, text: str, role: Role = "user") -> int:
+    row = await append_message(
+        db_path,
+        session_id=session_id,
+        role=role,
+        kind="text",
+        content_json=json.dumps({"text": text}),
+    )
+    return row.ord
+
+
+async def test_search_is_case_insensitive_and_joins_the_title(db_path: Path) -> None:
+    session = await create_session(db_path, title="Chat A")
+    ord_ = await _text(db_path, session.id, "The Quick Brown Fox", role="assistant")
+
+    [hit] = await search_messages(db_path, "quick BROWN")
+    assert (hit.session_id, hit.session_title, hit.ord, hit.role) == (
+        session.id,
+        "Chat A",
+        ord_,
+        "assistant",
+    )
+    assert hit.snippet == "The Quick Brown Fox"
+    assert hit.snippet[hit.match_start : hit.match_end] == "Quick Brown"
+
+
+async def test_search_treats_like_wildcards_literally(db_path: Path) -> None:
+    session = await create_session(db_path, title=None)
+    await _text(db_path, session.id, "growth was 50% this year")
+    await _text(db_path, session.id, "growth was 500 this year")
+    await _text(db_path, session.id, "call snake_case here")
+    await _text(db_path, session.id, "call snakeXcase here")
+    await _text(db_path, session.id, "a C:\\temp path")
+    await _text(db_path, session.id, "a C:temp path")
+
+    async def snippets(query: str) -> list[str]:
+        return [h.snippet for h in await search_messages(db_path, query)]
+
+    assert await snippets("50%") == ["growth was 50% this year"]
+    assert await snippets("%") == ["growth was 50% this year"]
+    assert await snippets("e_c") == ["call snake_case here"]
+    assert await snippets(":\\t") == ["a C:\\temp path"]
+
+
+async def test_search_only_matches_text_rows(db_path: Path) -> None:
+    session = await create_session(db_path, title=None)
+    other: list[tuple[Kind, dict[str, object]]] = [
+        ("tool_call", {"id": "t1", "name": "needle", "input": {"text": "needle"}}),
+        ("tool_result", {"tool_use_id": "t1", "output": "needle", "is_error": False}),
+        ("error", {"message": "needle"}),
+    ]
+    for kind, content in other:
+        await append_message(
+            db_path,
+            session_id=session.id,
+            role="assistant",
+            kind=kind,
+            content_json=json.dumps(content),
+        )
+    # The key "text" is in the JSON, not in the text. It must not match.
+    await _text(db_path, session.id, "no match here")
+    # A malformed row is skipped, not an error.
+    async with aiosqlite.connect(db_path) as conn:
+        await conn.execute(
+            "INSERT INTO messages (session_id, role, kind, content_json, created_at) "
+            "VALUES (?, 'user', 'text', 'needle {not json', 'now')",
+            (session.id,),
+        )
+        await conn.commit()
+
+    assert await search_messages(db_path, "needle") == []
+    assert await search_messages(db_path, "text") == []
+
+
+async def test_search_is_newest_first_one_hit_per_message_and_limited(db_path: Path) -> None:
+    a = await create_session(db_path, title="a")
+    b = await create_session(db_path, title=None)
+    ords = [
+        await _text(db_path, a.id, "apple apple apple"),
+        await _text(db_path, b.id, "an apple"),
+        await _text(db_path, a.id, "no fruit"),
+        await _text(db_path, b.id, "APPLE pie"),
+    ]
+
+    hits = await search_messages(db_path, "apple")
+    assert [h.ord for h in hits] == [ords[3], ords[1], ords[0]]
+    assert hits[0].session_title is None
+    # The first occurrence is highlighted.
+    assert (hits[2].match_start, hits[2].match_end) == (0, 5)
+
+    limited = await search_messages(db_path, "apple", limit=2)
+    assert [h.ord for h in limited] == [ords[3], ords[1]]
+
+
+async def test_search_snippet_offsets_survive_collapsing(db_path: Path) -> None:
+    session = await create_session(db_path, title=None)
+    text = "日本語 " * 20 + "\n\n\t  Ünïcode   NEEDLE\n\n  🎉 tail " + "ß " * 60
+    await _text(db_path, session.id, text)
+
+    [hit] = await search_messages(db_path, "needle")
+    assert hit.snippet[hit.match_start : hit.match_end] == "NEEDLE"
+    assert "Ünïcode NEEDLE 🎉 tail" in hit.snippet
+    assert hit.snippet.startswith("…")
+    assert hit.snippet.endswith("…")
+
+
+async def test_search_with_empty_query_returns_nothing(db_path: Path) -> None:
+    session = await create_session(db_path, title=None)
+    await _text(db_path, session.id, "anything")
+    assert await search_messages(db_path, "") == []

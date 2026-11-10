@@ -34,6 +34,7 @@ from app.db import (
     init_db,
     list_messages,
     list_sessions,
+    search_messages,
 )
 from app.events import serialize
 
@@ -67,6 +68,18 @@ class _MessageOut(TypedDict):
     kind: Kind
     content_json: str
     created_at: str
+
+
+class _SearchHitOut(TypedDict):
+    session_id: str
+    session_title: str | None
+    ord: int
+    role: str
+    created_at: str
+    snippet: str
+    # Code point offsets of the match inside ``snippet``.
+    match_start: int
+    match_end: int
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +215,35 @@ async def _send_message(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+_SEARCH_MIN_CHARS = 2
+_SEARCH_MAX_LIMIT = 100
+
+
+@_api.get("/search")
+async def _search(request: Request, q: str = "", limit: int = 50) -> dict[str, list[_SearchHitOut]]:
+    db = request.app.state.settings.conversations_db_path
+    query = q.strip()
+    # A one-letter query matches nearly every message.
+    if len(query) < _SEARCH_MIN_CHARS:
+        return {"results": []}
+    hits = await search_messages(db, query, limit=max(1, min(limit, _SEARCH_MAX_LIMIT)))
+    return {
+        "results": [
+            _SearchHitOut(
+                session_id=h.session_id,
+                session_title=h.session_title,
+                ord=h.ord,
+                role=h.role,
+                created_at=h.created_at,
+                snippet=h.snippet,
+                match_start=h.match_start,
+                match_end=h.match_end,
+            )
+            for h in hits
+        ]
+    }
 
 
 # ---------------------------------------------------------------------------
