@@ -89,6 +89,24 @@ export async function newChat() {
   closeSidebar();
 }
 
+export async function renameSession(sessionId, title) {
+  await api("PATCH", `/api/sessions/${sessionId}`, { title });
+  await loadSessions();
+}
+
+// Deleting the open chat leaves the pane empty, with no chat selected.
+export async function deleteSession(sessionId) {
+  await api("DELETE", `/api/sessions/${sessionId}`);
+  if (state.activeSessionId === sessionId) {
+    state.activeSessionId = null;
+    setHash(null);
+    announceActive();
+    clearTranscript();
+    resetAllyPanel();
+  }
+  await loadSessions();
+}
+
 // Move to the chat above (-1) or below (+1) the active one in the sidebar.
 export async function stepSession(delta) {
   const sessions = state.sessions;

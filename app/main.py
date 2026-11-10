@@ -14,11 +14,12 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 from typing_extensions import TypedDict
 
 from app import agent, block_routes, tools
@@ -30,11 +31,13 @@ from app.db import (
     Role,
     append_message,
     create_session,
+    delete_session,
     get_session,
     init_db,
     list_messages,
     list_sessions,
     search_messages,
+    update_session_title,
 )
 from app.events import serialize
 
@@ -95,8 +98,18 @@ class _SearchHitOut(TypedDict):
 # ---------------------------------------------------------------------------
 
 
+_TITLE_MAX_CHARS = 120
+
+
 class _CreateSessionBody(BaseModel):
     title: str | None = None
+
+
+class _RenameSessionBody(BaseModel):
+    title: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=_TITLE_MAX_CHARS),
+    ]
 
 
 class _SendMessageBody(BaseModel):
@@ -141,6 +154,36 @@ async def _list_sessions(request: Request) -> dict[str, list[_SessionOut]]:
             for r in rows
         ]
     }
+
+
+@_api.patch("/sessions/{session_id}")
+async def _rename_session(
+    request: Request, session_id: str, body: _RenameSessionBody
+) -> _SessionOut:
+    db = request.app.state.settings.conversations_db_path
+    if await get_session(db, session_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
+    await update_session_title(db, session_id, body.title)
+    row = await get_session(db, session_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
+    return _SessionOut(
+        id=row.id, title=row.title, created_at=row.created_at, updated_at=row.updated_at
+    )
+
+
+@_api.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def _delete_session(request: Request, session_id: str) -> Response:
+    db = request.app.state.settings.conversations_db_path
+    locks: dict[str, asyncio.Lock] = request.app.state.session_locks
+    lock = locks.get(session_id)
+    # A turn in flight still writes rows for this chat.
+    if lock is not None and lock.locked():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="session_busy")
+    if not await delete_session(db, session_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
+    locks.pop(session_id, None)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @_api.get("/sessions/{session_id}/messages")

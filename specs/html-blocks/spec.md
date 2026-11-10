@@ -117,7 +117,7 @@ Tool results are JSON text, so the frontend can render them without new event ki
   title, version, a sandboxed frame, and Open / Reload / Stop / Star controls. Live and from history.
 - A `tool_result` with `mop_block_request` renders an "Allow this chat to see {title}" button.
   Pressing it calls the grant route and puts "Allowed: {title}." in the composer.
-- The palette gets `Blocks…`, a list of all blocks that opens the permalink.
+- The palette lists all blocks in `#` mode and opens the permalink (`specs/command-palette/spec.md`).
 
 ## Demo data
 

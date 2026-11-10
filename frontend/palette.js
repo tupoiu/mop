@@ -1,8 +1,16 @@
 // Command palette: Ctrl+Shift+P. See specs/command-palette/spec.md.
 
 import { renderModelLine } from "./ally.js";
+import { api } from "./api.js";
 import { recency, searchChats } from "./chat-search.js";
-import { newChat, selectSession, sessionLabel, stepSession } from "./sessions.js";
+import {
+  deleteSession,
+  newChat,
+  renameSession,
+  selectSession,
+  sessionLabel,
+  stepSession,
+} from "./sessions.js";
 import { DEFAULT_WEB, state } from "./state.js";
 import { createTextSearch, MIN_QUERY, snippetMatch, textQuery } from "./text-search.js";
 import { addRandomWords } from "./words.js";
@@ -43,7 +51,19 @@ const COMMANDS = [
       renderPalette();
     },
   },
+  {
+    label: () => "# Blocks\u2026",
+    keepOpen: true,
+    run: () => {
+      document.getElementById("palette-input").value = "#";
+      paletteIndex = 0;
+      loadBlocks();
+      renderPalette();
+    },
+  },
   { label: () => "New Chat", run: newChat },
+  { label: () => "Rename Chat\u2026", keepOpen: true, when: activeSession, run: askNewTitle },
+  { label: () => "Delete Chat\u2026", keepOpen: true, when: activeSession, run: askDelete },
   {
     label: () => `Toggle Web Search (${onOff(state.web.search)})`,
     run: () => setWeb(!state.web.search, state.web.fetch),
@@ -66,6 +86,94 @@ const COMMANDS = [
   { label: () => "Previous Chat", hint: "Alt+Up", run: () => stepSession(-1) },
   { label: () => "Next Chat", hint: "Alt+Down", run: () => stepSession(1) },
 ];
+
+function activeSession() {
+  return state.sessions.find((s) => s.id === state.activeSessionId) ?? null;
+}
+
+// --- Views: a command can take over the input and the list ---
+
+// A view is { placeholder, initial, items(text) }. Escape or running an item leaves it.
+let paletteView = null;
+
+function enterView(view) {
+  paletteView = view;
+  const input = document.getElementById("palette-input");
+  input.value = view.initial ?? "";
+  input.placeholder = view.placeholder;
+  paletteIndex = 0;
+  renderPalette();
+  input.select();
+}
+
+function leaveView() {
+  paletteView = null;
+  document.getElementById("palette-input").placeholder = "Type a command";
+}
+
+function askNewTitle() {
+  const session = activeSession();
+  enterView({
+    placeholder: "New title for this chat",
+    initial: session.title ?? "",
+    items: (text) => {
+      const title = text.trim();
+      if (!title) {
+        return [{ label: () => "Type a title, then press Enter", keepOpen: true, run: () => {} }];
+      }
+      return [
+        { label: () => `Rename to \u201c${title}\u201d`, run: () => renameSession(session.id, title) },
+      ];
+    },
+  });
+}
+
+// Cancel is first, so a stray Enter does not delete.
+function askDelete() {
+  const session = activeSession();
+  enterView({
+    placeholder: "Delete this chat?",
+    items: () => [
+      { label: () => "Cancel", run: () => {} },
+      {
+        label: () => `Delete \u201c${sessionLabel(session)}\u201d and its messages`,
+        hint: "cannot be undone",
+        run: () => deleteSession(session.id),
+      },
+    ],
+  });
+}
+
+// --- Blocks ("#" mode) ---
+
+// Loaded when "#" mode opens. Dropped when the palette closes.
+let blocksCache = null;
+
+async function loadBlocks() {
+  if (blocksCache) return;
+  blocksCache = [];
+  try {
+    blocksCache = (await api("GET", "/api/blocks")).blocks;
+  } catch {
+    blocksCache = [];
+  }
+  if (isPaletteOpen()) renderPalette();
+}
+
+function blockItem(block) {
+  const star = block.starred ? "\u2605 \u00b7 " : "";
+  return {
+    label: () => block.title,
+    hint: `${star}v${block.version} \u00b7 ${recency(block.updated_at)}`,
+    run: () => window.open(`/b/${block.id}`, "_blank", "noopener"),
+  };
+}
+
+function searchBlocks(query) {
+  return (blocksCache ?? [])
+    .filter((b) => b.title.toLowerCase().includes(query))
+    .map(blockItem);
+}
 
 function chatItem({ session, match }) {
   return {
@@ -145,13 +253,21 @@ function isPaletteOpen() {
 }
 
 function renderPalette() {
-  const raw = document.getElementById("palette-input").value.trimStart().toLowerCase();
-  const textMode = paletteTextQuery() !== null;
-  const chatMode = !textMode && raw.startsWith("/");
-  const query = chatMode ? raw.slice(1).trim() : raw.trim();
-  if (textMode) paletteMatches = textSearch.view.hits.map(hitItem);
+  const typed = document.getElementById("palette-input").value;
+  const raw = typed.trimStart().toLowerCase();
+  const textMode = !paletteView && paletteTextQuery() !== null;
+  const chatMode = !paletteView && !textMode && raw.startsWith("/");
+  const blockMode = !paletteView && raw.startsWith("#");
+  const query = chatMode || blockMode ? raw.slice(1).trim() : raw.trim();
+  if (paletteView) paletteMatches = paletteView.items(typed);
+  else if (textMode) paletteMatches = textSearch.view.hits.map(hitItem);
   else if (chatMode) paletteMatches = searchChats(state.sessions, query).map(chatItem);
-  else paletteMatches = COMMANDS.filter((c) => c.label().toLowerCase().includes(query));
+  else if (blockMode) paletteMatches = searchBlocks(query);
+  else {
+    paletteMatches = COMMANDS.filter(
+      (c) => (!c.when || c.when()) && c.label().toLowerCase().includes(query),
+    );
+  }
   paletteIndex = Math.min(paletteIndex, Math.max(paletteMatches.length - 1, 0));
   const list = document.getElementById("palette-list");
   list.innerHTML = "";
@@ -159,6 +275,7 @@ function renderPalette() {
     const li = document.createElement("li");
     li.className = "palette-empty";
     if (textMode) li.textContent = textSearchStatus(textSearch.view);
+    else if (blockMode) li.textContent = "No matching blocks";
     else li.textContent = chatMode ? "No matching chats" : "No matching commands";
     list.appendChild(li);
     return;
@@ -209,6 +326,8 @@ function openPalette() {
 
 function closePalette() {
   textSearch.reset();
+  leaveView();
+  blocksCache = null;
   document.getElementById("palette").hidden = true;
   if (paletteReturnFocus && paletteReturnFocus.focus) paletteReturnFocus.focus();
   paletteReturnFocus = null;
@@ -232,9 +351,13 @@ export function watchPalette() {
   const input = document.getElementById("palette-input");
   input.addEventListener("input", () => {
     paletteIndex = 0;
-    updateTextSearch();
+    if (!paletteView) {
+      updateTextSearch();
+      if (input.value.trimStart().startsWith("#")) loadBlocks();
+    }
     renderPalette();
   });
+  document.getElementById("open-palette").addEventListener("click", openPalette);
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();

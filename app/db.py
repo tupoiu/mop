@@ -159,6 +159,14 @@ async def update_session_title(path: Path, session_id: str, title: str) -> None:
         await conn.commit()
 
 
+async def delete_session(path: Path, session_id: str) -> bool:
+    """Delete a chat and its messages. Returns False when there was no such chat."""
+    async with _connect(path) as conn:
+        cursor = await conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+        await conn.commit()
+    return cursor.rowcount > 0
+
+
 async def touch_session(path: Path, session_id: str) -> None:
     async with _connect(path) as conn:
         await conn.execute(

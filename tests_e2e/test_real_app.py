@@ -302,3 +302,92 @@ def test_allow_button_grants_the_chat_access(page: Page, app_url: str) -> None:
     # The grant is stored on the server, so a reload still shows it.
     page.reload()
     expect(page.locator(".block-request button")).to_have_text("Allowed")
+
+
+# --- Chat rename and delete, the blocks list (palette) ---
+
+
+def _new_chat_with_title(page: Page, app_url: str, title: str) -> None:
+    page.goto(f"{app_url}/")
+    page.locator("#new-chat").click()
+    expect(page.locator("#session-list li.active")).to_have_count(1)
+    _run_command(page, "rename")
+    page.locator("#palette-input").fill(title)
+    page.keyboard.press("Enter")
+    expect(page.locator("#session-list li.active")).to_have_text(title)
+
+
+def _run_command(page: Page, text: str) -> None:
+    page.locator("#open-palette").click()
+    page.locator("#palette-input").fill(text)
+    page.keyboard.press("Enter")
+
+
+def test_rename_chat_from_the_palette(page: Page, app_url: str) -> None:
+    _new_chat_with_title(page, app_url, "Harbour notes")
+    expect(page.locator("#palette")).to_be_hidden()
+
+    # The rename prompt starts from the current title.
+    _run_command(page, "rename")
+    expect(page.locator("#palette-input")).to_have_value("Harbour notes")
+    page.locator("#palette-input").fill("Harbour notes, revised")
+    expect(page.locator("#palette-list li")).to_have_text(
+        ["Rename to \u201cHarbour notes, revised\u201d"]
+    )
+    page.keyboard.press("Enter")
+
+    page.reload()
+    expect(page.locator("#session-list li.active")).to_have_text("Harbour notes, revised")
+
+
+def test_delete_chat_needs_a_second_step(page: Page, app_url: str) -> None:
+    _new_chat_with_title(page, app_url, "Throwaway")
+    chats = page.locator("#session-list li", has_text="Throwaway")
+
+    # Enter on the first row is Cancel.
+    _run_command(page, "delete chat")
+    expect(page.locator("#palette-list li").first).to_have_text("Cancel")
+    page.keyboard.press("Enter")
+    expect(page.locator("#palette")).to_be_hidden()
+    expect(chats).to_have_count(1)
+
+    _run_command(page, "delete chat")
+    page.keyboard.press("ArrowDown")
+    expect(page.locator('#palette-list li[aria-selected="true"]')).to_contain_text(
+        "Delete \u201cThrowaway\u201d"
+    )
+    page.keyboard.press("Enter")
+
+    expect(chats).to_have_count(0)
+    expect(page.locator("#session-list li.active")).to_have_count(0)
+    assert page.evaluate("() => location.hash") == ""
+    page.reload()
+    expect(page.locator("#session-list li").first).to_be_visible()
+    expect(chats).to_have_count(0)
+
+
+def test_rename_and_delete_are_hidden_without_an_open_chat(page: Page, app_url: str) -> None:
+    page.goto(f"{app_url}/")
+    expect(page.locator("#session-list li").first).to_be_visible()
+    page.locator("#open-palette").click()
+    page.locator("#palette-input").fill("chat\u2026")
+    expect(page.locator("#palette-list li")).to_have_text(["No matching commands"])
+
+
+def test_blocks_list_opens_the_permalink(page: Page, app_url: str) -> None:
+    page.goto(f"{app_url}/")
+    _run_command(page, "blocks")
+    expect(page.locator("#palette-input")).to_have_value("#")
+    expect(page.locator("#palette-list .palette-label")).to_have_text(
+        ["Interval timer", "Boids with a hawk"]
+    )
+
+    page.locator("#palette-input").fill("#boids")
+    expect(page.locator("#palette-list .palette-label")).to_have_text(["Boids with a hawk"])
+    expect(page.locator("#palette-list .palette-meta")).to_contain_text("v2")
+    with page.context.expect_page() as opened:
+        page.keyboard.press("Enter")
+    viewer = opened.value
+    viewer.wait_for_load_state()
+    assert viewer.url.endswith(f"/b/{BOIDS_ID}")
+    expect(viewer).to_have_title("Boids with a hawk \u00b7 mop block")

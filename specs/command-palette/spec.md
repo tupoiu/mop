@@ -14,7 +14,9 @@ A VSCode-style palette for quick actions. Opens with Ctrl+Shift+P.
   - Toggle Web Search
   - Toggle Web Fetch
   - Toggle Offline: turns both off. If both are already off, it restores the defaults.
-- Later commands: Add Random Words, Previous Chat, Next Chat (`specs/conversation-pane/spec.md`).
+- Later commands: Add Random Words, Previous Chat, Next Chat (`specs/conversation-pane/spec.md`),
+  `# Blocks…`, Rename Chat…, Delete Chat… (below).
+- The `commands` button under the composer opens the palette. A phone has no Ctrl+Shift+P.
 - A command may show a faint hint on the far right, e.g. its key.
 - Toggle labels show the current state and the next one, e.g. `Toggle Web Search (on -> off)`.
 - The composer statusline shows web access: `web: search`, `web: search+fetch`, `web: fetch` or `offline`.
@@ -65,3 +67,20 @@ A hit is `{session_id, session_title, ord, role, created_at, snippet, match_star
 `q` is trimmed. Under 2 characters returns no results, not an error. `limit` is clamped to 1..100.
 `match_start` / `match_end` count code points in `snippet`. The frontend converts them to UTF-16 offsets.
 No index or FTS table: it is a `LIKE` scan over `json_extract(content_json, '$.text')`.
+
+## Views
+
+A command can take over the input and the list until it is done. Escape leaves.
+
+- Rename Chat…: the input starts with the current title. Enter saves. `PATCH /api/sessions/{id}`
+  with `{"title"}`; 1 to 120 characters after trimming. A renamed chat keeps its title: the
+  ally topic only names untitled chats.
+- Delete Chat…: two rows, Cancel first, so a stray Enter does not delete.
+  `DELETE /api/sessions/{id}` removes the chat and its messages. It is refused with 409 while
+  the chat is answering. Blocks made in the chat stay, with their permalinks.
+- Both are listed only when a chat is open.
+
+## Blocks list
+
+Input starting with `#` lists HTML blocks, newest first, filtered by title. Each row shows
+a star when starred, the latest version and its age. Enter opens the permalink in a new tab.

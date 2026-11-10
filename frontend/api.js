@@ -8,5 +8,6 @@ export async function api(method, path, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return resp.json();
+  // 204 has no body to parse.
+  return resp.status === 204 ? null : resp.json();
 }

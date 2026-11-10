@@ -1,6 +1,6 @@
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -23,7 +23,8 @@ class Settings:
     ally_late_window: str = "21:30-05:00"
     ally_summary_model: str = "claude-haiku-4-5-20251001"
     agent_backend: BackendName = DEFAULT_BACKEND
-    openrouter_api_key: str = ""
+    # Kept out of the repr, so logging a Settings object cannot leak it.
+    openrouter_api_key: str = field(default="", repr=False)
     openrouter_model: str = "anthropic/claude-sonnet-4.5"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     blocks_backup_dir: Path = Path("block-backups")

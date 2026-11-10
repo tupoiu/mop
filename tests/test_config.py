@@ -162,3 +162,14 @@ def test_unset_env_vars_log_their_defaults(monkeypatch, caplog):
     assert "ANTHROPIC_MODEL is unset" in caplog.text
     assert "ALLY_LATE_WINDOW" not in caplog.text
     assert "sk-secret" not in caplog.text
+
+
+def test_settings_repr_hides_the_openrouter_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_BACKEND", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret-value")
+    from app.config import load_settings
+
+    settings = load_settings()
+
+    assert settings.openrouter_api_key == "sk-or-secret-value"
+    assert "sk-or-secret-value" not in repr(settings)

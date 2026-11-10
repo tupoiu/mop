@@ -205,3 +205,69 @@ async def test_search_clamps_limit(client: httpx.AsyncClient, tmp_path: Path) ->
     assert await count(1000) == 100
     default = await client.get("/api/search", params={"q": "hit"})
     assert len(default.json()["results"]) == 50
+
+
+# ----- rename and delete -----
+
+
+async def test_rename_session_trims_and_persists(client: httpx.AsyncClient) -> None:
+    created = (await client.post("/api/sessions", json={})).json()
+
+    resp = await client.patch(f"/api/sessions/{created['id']}", json={"title": "  Tide tables  "})
+
+    assert resp.status_code == 200
+    assert resp.json()["title"] == "Tide tables"
+    listed = (await client.get("/api/sessions")).json()["sessions"]
+    assert [s["title"] for s in listed if s["id"] == created["id"]] == ["Tide tables"]
+
+
+@pytest.mark.parametrize("title", ["", "   ", "x" * 121])
+async def test_rename_session_rejects_bad_titles(client: httpx.AsyncClient, title: str) -> None:
+    created = (await client.post("/api/sessions", json={})).json()
+    resp = await client.patch(f"/api/sessions/{created['id']}", json={"title": title})
+    assert resp.status_code == 422
+
+
+async def test_rename_and_delete_unknown_session_are_404(client: httpx.AsyncClient) -> None:
+    assert (await client.patch("/api/sessions/nope", json={"title": "x"})).status_code == 404
+    assert (await client.delete("/api/sessions/nope")).status_code == 404
+
+
+async def test_delete_session_removes_it_and_its_messages(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    from app.db import list_messages
+
+    db = tmp_path / "test.db"
+    keep = (await client.post("/api/sessions", json={"title": "keep"})).json()["id"]
+    gone = (await client.post("/api/sessions", json={"title": "gone"})).json()["id"]
+    for sid in (keep, gone):
+        await append_message(
+            db, session_id=sid, role="user", kind="text", content_json='{"text": "hi"}'
+        )
+
+    resp = await client.delete(f"/api/sessions/{gone}")
+
+    assert resp.status_code == 204
+    assert resp.content == b""
+    ids = [s["id"] for s in (await client.get("/api/sessions")).json()["sessions"]]
+    assert ids == [keep]
+    assert await list_messages(db, gone) == []
+    assert len(await list_messages(db, keep)) == 1
+    assert (await client.get(f"/api/sessions/{gone}/messages")).status_code == 404
+
+
+async def test_delete_session_refused_while_a_turn_runs(client: httpx.AsyncClient) -> None:
+    from app.main import app
+
+    sid = (await client.post("/api/sessions", json={})).json()["id"]
+    lock = asyncio.Lock()
+    await lock.acquire()
+    app.state.session_locks[sid] = lock
+    try:
+        resp = await client.delete(f"/api/sessions/{sid}")
+    finally:
+        lock.release()
+
+    assert resp.status_code == 409
+    assert (await client.get(f"/api/sessions/{sid}/messages")).status_code == 200

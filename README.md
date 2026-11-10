@@ -12,7 +12,8 @@ through a pluggable **backend**: the Claude Code CLI (tools included) or OpenRou
 2. [Backends](#backends)
 3. [Access Control / Lock-down](#access-control--lock-down)
 4. [Environment Variables](#environment-variables)
-5. [How to Add a New Tool](#how-to-add-a-new-tool)
+5. [HTML Blocks](#html-blocks)
+6. [How to Add a New Tool](#how-to-add-a-new-tool)
 
 ---
 
@@ -22,7 +23,7 @@ through a pluggable **backend**: the Claude Code CLI (tools included) or OpenRou
 
 | Tool | Minimum version | Install reference |
 |------|----------------|-------------------|
-| Python | 3.11 | <https://www.python.org/downloads/> |
+| Python | 3.13 | <https://www.python.org/downloads/> (the app runs on 3.11, but the uv workspace member `cities-project` needs 3.13 to sync) |
 | Node.js | 18 | <https://nodejs.org/> |
 | uv | latest | `pip install uv` or <https://docs.astral.sh/uv/getting-started/installation/> |
 | Claude Code CLI | latest | `npm install -g @anthropic-ai/claude-code` |
@@ -160,6 +161,21 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 
 ---
 
+## HTML Blocks
+
+The agent can build a self-contained HTML page with the `create_html_block` tool. It runs
+inline in the chat inside a sandboxed frame and has a permalink at `/b/{id}`. Every version
+is kept, and also written to `BLOCKS_BACKUP_DIR` as gzip. Design and safety model:
+`specs/html-blocks/spec.md`. `claude_code` backend only.
+
+To see two demo chats with blocks (no model calls):
+
+```bash
+uv run python scripts/seed_demo_blocks.py
+```
+
+---
+
 ## How to Add a New Tool
 
 Tools live in `app/tools/`. Any Python module placed in that directory that exports a
@@ -196,6 +212,8 @@ backend is text-only.)
 - Return a `ToolResult` containing one or more `TextContent` items.
 - Add the wrapped function to `TOOLS`; the auto-discovery in `app/tools/__init__.py` does
   the rest.
+- A tool that must know which chat called it exports `build_tools(ctx: ToolContext)` instead.
+  It is called once per turn. See `app/tools/html_blocks.py`.
 
 See `app/tools/echo.py` for a trivial example and `app/tools/read_url.py` for a tool that
 makes an outbound HTTP request.
