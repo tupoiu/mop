@@ -25,6 +25,7 @@ dev = [
     "pytest-playwright>=0.5",
     "deptry>=0.25.1",
     "playwright>=1.60.0",
+    "import-linter>=2.16",
 ]
 
 [build-system]
@@ -141,3 +142,32 @@ shell = "rm -f \"${CONVERSATIONS_DB_PATH:-conversations.db}\" && echo 'database 
 members = [
     "cities-project",
 ]
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "App modules depend downwards only"
+type = "layers"
+containers = ["app"]
+layers = [
+    "main",
+    "agent",
+    "ally",
+    "backends",
+    "tools | db | events | config",
+]
+
+[[tool.importlinter.contracts]]
+name = "Backends share only the base vocabulary"
+type = "layers"
+containers = ["app.backends"]
+layers = [
+    "claude_code | openrouter",
+    "base",
+]
+
+[[tool.importlinter.contracts]]
+name = "No import cycles between sibling packages"
+type = "acyclic_siblings"
+ancestors = ["app"]

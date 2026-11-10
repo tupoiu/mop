@@ -11,9 +11,7 @@ from app.backends.base import (
 )
 from app.backends.claude_code import ClaudeCodeBackend
 from app.backends.openrouter import OpenRouterBackend
-from app.config import Settings
-
-BACKEND_NAMES = ("claude_code", "openrouter")
+from app.config import BACKEND_NAMES, Settings
 
 _BACKENDS: dict[str, Backend] = {
     "claude_code": ClaudeCodeBackend(),
