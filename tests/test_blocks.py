@@ -33,7 +33,8 @@ async def session_id(db_path: Path) -> str:
 
 def _load_script(name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, _REPO / "scripts" / f"{name}.py")
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -83,8 +84,12 @@ async def test_add_version_counts_up_and_keeps_old_versions(db_path: Path, sessi
     v2 = await blocks.add_version(db_path, block.id, html="v2")
     v3 = await blocks.add_version(db_path, block.id, html="v3", title="renamed")
 
-    assert v2 is not None and v2.version == 2 and v2.title == "t"
-    assert v3 is not None and v3.version == 3 and v3.title == "renamed"
+    assert v2 is not None
+    assert v2.version == 2
+    assert v2.title == "t"
+    assert v3 is not None
+    assert v3.version == 3
+    assert v3.title == "renamed"
     assert await blocks.get_html(db_path, block.id) == "v3"
     assert await blocks.get_html(db_path, block.id, 1) == "v1"
     assert await blocks.get_html(db_path, block.id, 2) == "v2"
@@ -112,9 +117,11 @@ async def test_list_blocks_newest_first(db_path: Path, session_id: str) -> None:
 async def test_set_starred(db_path: Path, session_id: str) -> None:
     block = await blocks.create_block(db_path, session_id=session_id, title="t", html="x")
     starred = await blocks.set_starred(db_path, block.id, True)
-    assert starred is not None and starred.starred is True
+    assert starred is not None
+    assert starred.starred is True
     unstarred = await blocks.set_starred(db_path, block.id, False)
-    assert unstarred is not None and unstarred.starred is False
+    assert unstarred is not None
+    assert unstarred.starred is False
     assert await blocks.set_starred(db_path, "0123456789ab", True) is None
 
 
@@ -129,7 +136,8 @@ async def test_deleting_session_orphans_block_and_drops_grants(
         await conn.execute("DELETE FROM sessions WHERE id IN (?, ?)", (session_id, other))
         await conn.commit()
     orphan = await blocks.get_block(db_path, block.id)
-    assert orphan is not None and orphan.session_id is None
+    assert orphan is not None
+    assert orphan.session_id is None
     assert await blocks.granted_block_ids(db_path, other) == set()
 
 
@@ -280,7 +288,8 @@ async def test_restore_round_trip(db_path: Path, session_id: str, tmp_path: Path
     assert await blocks.get_html(fresh, block.id, 1) == "v1"
     assert await blocks.get_html(fresh, block.id, 2) == "v2"
     bare_row = await blocks.get_block(fresh, "aaaaaaaaaaaa")
-    assert bare_row is not None and bare_row.title == "aaaaaaaaaaaa"
+    assert bare_row is not None
+    assert bare_row.title == "aaaaaaaaaaaa"
 
     again = await asyncio.to_thread(restore.restore, fresh, backup_dir)
     assert (again.blocks, again.versions) == (0, 0)
@@ -300,4 +309,5 @@ async def test_restore_keeps_session_when_it_exists(
     argv = ["--db", str(db_path), "--backup-dir", str(backup_dir)]
     assert await asyncio.to_thread(restore.main, argv) == 0
     restored = await blocks.get_block(db_path, block.id)
-    assert restored is not None and restored.session_id == session_id
+    assert restored is not None
+    assert restored.session_id == session_id

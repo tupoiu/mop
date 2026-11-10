@@ -47,6 +47,8 @@ line-length = 100
 target-version = "py311"
 # cities-project modules import each other as top-level names.
 src = [".", "cities-project", "cities-project/validators"]
+# Agent worktrees are other checkouts of this repo.
+extend-exclude = [".claude"]
 
 [tool.ruff.lint]
 select = [
@@ -85,7 +87,7 @@ select = [
 
 [tool.deptry]
 # cities-project is a workspace member with its own dependency list.
-extend_exclude = ["cities-project"]
+extend_exclude = ["cities-project", "\\.claude"]
 
 [tool.deptry.per_rule_ignores]
 # The debug scripts are dev tooling.
@@ -94,9 +96,17 @@ DEP004 = ["playwright"]
 [tool.vulture]
 paths = ["app"]
 # FastAPI registers these handlers through decorators.
-ignore_decorators = ["@_api.*", "@application.middleware"]
+ignore_decorators = ["@_api.*", "@api.*", "@pages.*", "@application.middleware"]
 # Response fields read by serialisation, and enum members reached by iteration.
-ignore_names = ["uk_time", "ally_model", "PHILOSOPHICAL"]
+ignore_names = [
+    "uk_time",
+    "ally_model",
+    "PHILOSOPHICAL",
+    "block_ids",
+    "mop_block",
+    "mop_block_request",
+    "own",
+]
 
 [tool.mypy]
 python_version = "3.11"

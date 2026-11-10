@@ -20,8 +20,8 @@ from pathlib import Path
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import StreamingResponse
 from typing_extensions import TypedDict
 
 

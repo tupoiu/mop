@@ -7,7 +7,6 @@
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
-from starlette.datastructures import MutableHeaders
 from typing_extensions import TypedDict
 
 from app import blocks
@@ -25,8 +24,9 @@ LATEST_CACHE_CONTROL = "no-store"
 VERSION_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 
-def apply_block_headers(headers: MutableHeaders) -> None:
+def apply_block_headers(response: Response) -> None:
     """Give any ``/b/`` response the block headers, keeping a route's own caching."""
+    headers = response.headers
     headers["Content-Security-Policy"] = BLOCK_CSP
     headers["X-Content-Type-Options"] = "nosniff"
     headers["Referrer-Policy"] = "no-referrer"
@@ -175,13 +175,13 @@ pages = APIRouter()
 
 def _page(html: str, cache_control: str) -> HTMLResponse:
     response = HTMLResponse(html, headers={"Cache-Control": cache_control})
-    apply_block_headers(response.headers)
+    apply_block_headers(response)
     return response
 
 
 def _page_not_found() -> Response:
     response = Response("block not found", status_code=404, media_type="text/plain")
-    apply_block_headers(response.headers)
+    apply_block_headers(response)
     return response
 
 

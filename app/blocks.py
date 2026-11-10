@@ -7,7 +7,6 @@ is also written to ``{backup_dir}/{id}/v{n}.html.gz`` next to a ``meta.json``.
 import gzip
 import json
 import logging
-import os
 import re
 import secrets
 import zlib
@@ -368,7 +367,7 @@ def backup_paths(backup_dir: Path, block_id: str, version: int) -> tuple[Path, P
 def _write_atomic(target: Path, data: bytes) -> None:
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_bytes(data)
-    os.replace(tmp, target)
+    tmp.replace(target)
 
 
 def write_backup(backup_dir: Path, block: BlockRow, version: int, html: str) -> bool:

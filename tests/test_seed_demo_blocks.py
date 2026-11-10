@@ -24,7 +24,8 @@ _QUALIFIED = {
 def _load_seed() -> ModuleType:
     path = _REPO / "scripts" / "seed_demo_blocks.py"
     spec = importlib.util.spec_from_file_location("seed_demo_blocks", path)
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -57,7 +58,8 @@ async def _counts(db_path: Path) -> tuple[int, ...]:
 
 async def test_seed_is_idempotent(seed: ModuleType, seeded: Path, tmp_path: Path) -> None:
     before = await _counts(seeded)
-    assert before[0] == 2 and before[2:] == (2, 3)
+    assert before[0] == 2
+    assert before[2:] == (2, 3)
 
     again = await asyncio.to_thread(seed.seed, seeded, tmp_path / "backups")
 
@@ -68,7 +70,8 @@ async def test_seed_is_idempotent(seed: ModuleType, seeded: Path, tmp_path: Path
 async def test_blocks_versions_and_star(seed: ModuleType, seeded: Path, tmp_path: Path) -> None:
     boids = await blocks.get_block(seeded, seed.BOIDS_ID)
     timer = await blocks.get_block(seeded, seed.TIMER_ID)
-    assert boids is not None and timer is not None
+    assert boids is not None
+    assert timer is not None
     assert (boids.session_id, boids.version, boids.starred) == (seed.CHAT_BOIDS, 2, False)
     assert (timer.session_id, timer.version, timer.starred) == (seed.CHAT_TIMER, 1, True)
     # No grant: the access request in chat 2 is still pending.
@@ -80,7 +83,8 @@ async def test_blocks_versions_and_star(seed: ModuleType, seeded: Path, tmp_path
 async def test_rows_match_persisted_shapes(seed: ModuleType, seeded: Path) -> None:
     for chat_id in (seed.CHAT_BOIDS, seed.CHAT_TIMER):
         rows = await db.list_messages(seeded, chat_id)
-        assert rows[0].role == "user" and rows[0].kind == "text"
+        assert rows[0].role == "user"
+        assert rows[0].kind == "text"
         calls: dict[str, dict[str, object]] = {}
         for row in rows:
             content = json.loads(row.content_json)

@@ -289,7 +289,7 @@ def create_app() -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         if request.url.path.startswith("/b/"):
             # Blocks are framed by mop. Their CSP frame-ancestors replaces X-Frame-Options.
-            block_routes.apply_block_headers(response.headers)
+            block_routes.apply_block_headers(response)
             return response
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"

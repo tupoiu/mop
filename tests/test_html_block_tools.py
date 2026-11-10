@@ -94,7 +94,8 @@ async def test_create_returns_mop_block_and_writes_backup(ctx: ToolContext) -> N
         }
     }
     block = await blocks.get_block(ctx.db_path, block_id)
-    assert block is not None and block.session_id == ctx.session_id
+    assert block is not None
+    assert block.session_id == ctx.session_id
     assert (ctx.blocks_backup_dir / block_id / "v1.html.gz").is_file()
     assert (ctx.blocks_backup_dir / block_id / "meta.json").is_file()
 
@@ -114,7 +115,8 @@ async def test_create_limit_and_argument_errors_are_tool_errors(
 ) -> None:
     payload, is_error = await _call(ctx, "create_html_block", args)
     assert is_error is True
-    assert isinstance(payload["error"], str) and payload["error"]
+    assert isinstance(payload["error"], str)
+    assert payload["error"]
     assert await blocks.list_blocks(ctx.db_path) == []
 
 
@@ -178,7 +180,8 @@ async def test_update_over_limit_is_error(ctx: ToolContext) -> None:
     assert is_error is True
     assert "title" in payload["error"]
     block = await blocks.get_block(ctx.db_path, block_id)
-    assert block is not None and block.version == 1
+    assert block is not None
+    assert block.version == 1
 
 
 async def test_update_needs_ownership_or_grant(ctx: ToolContext, other_ctx: ToolContext) -> None:
@@ -198,7 +201,8 @@ async def test_update_needs_ownership_or_grant(ctx: ToolContext, other_ctx: Tool
     assert is_error is False
     assert payload["mop_block"]["version"] == 2
     owner = await blocks.get_block(ctx.db_path, block_id)
-    assert owner is not None and owner.session_id == ctx.session_id
+    assert owner is not None
+    assert owner.session_id == ctx.session_id
 
 
 # ----- read -----
@@ -257,9 +261,12 @@ async def test_list_shows_own_granted_starred_and_recent_without_html(
 
     assert set(rows) == {own, granted, starred, *recent}
     assert hidden not in rows
-    assert rows[own]["visible"] is True and rows[own]["own"] is True
-    assert rows[granted]["visible"] is True and rows[granted]["own"] is False
-    assert rows[starred]["visible"] is False and rows[starred]["starred"] is True
+    assert rows[own]["visible"] is True
+    assert rows[own]["own"] is True
+    assert rows[granted]["visible"] is True
+    assert rows[granted]["own"] is False
+    assert rows[starred]["visible"] is False
+    assert rows[starred]["starred"] is True
     assert rows[recent[0]]["visible"] is False
     for row in rows.values():
         assert set(row) == {
@@ -304,7 +311,7 @@ def test_build_registry_skips_a_failing_builder(
 
 def _settings() -> Settings:
     return Settings(
-        anthropic_api_key="k", conversations_db_path=Path("/dev/null"), anthropic_model=None
+        conversations_db_path=Path("/dev/null"), anthropic_model=None
     )
 
 
@@ -338,7 +345,6 @@ async def test_stream_turn_passes_tool_context_to_backend(
     monkeypatch.setattr(ClaudeCodeBackend, "stream", fake_stream)
     session = await create_session(db_path)
     settings = Settings(
-        anthropic_api_key="k",
         conversations_db_path=db_path,
         anthropic_model=None,
         blocks_backup_dir=tmp_path / "bk",

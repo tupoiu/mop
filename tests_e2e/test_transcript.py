@@ -122,4 +122,6 @@ def test_composer_grows_with_its_text(page: Page, stub_url: str) -> None:
     before = composer.bounding_box()
     composer.fill("one\ntwo\nthree\nfour\nfive\nsix")
     after = composer.bounding_box()
-    assert before and after and after["height"] > before["height"] + 40
+    assert before
+    assert after
+    assert after["height"] > before["height"] + 40
