@@ -1,6 +1,6 @@
 // The chat list, the active chat, and the mobile sidebar drawer.
 
-import { resetAllyPanel } from "./ally.js";
+import { resetAllyPanel, showUsage } from "./ally.js";
 import { api } from "./api.js";
 import { drawQuestions, fetchQuestions } from "./questions.js";
 import { state } from "./state.js";
@@ -22,6 +22,8 @@ export function sessionIdFromHash() {
 
 // Tells the composer that the active chat changed.
 function announceActive() {
+  // The token readout is about the last turn of the chat that was open.
+  showUsage(null);
   document.dispatchEvent(new CustomEvent("mop:active-session"));
 }
 

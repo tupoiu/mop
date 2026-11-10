@@ -17,7 +17,32 @@ function webLabel() {
 export function renderModelLine() {
   const line = document.getElementById("model-line");
   if (!line) return;
-  line.textContent = [modelText, webLabel()].filter(Boolean).join(" · ");
+  line.textContent = [modelText, usageText, webLabel()].filter(Boolean).join(" · ");
+}
+
+// --- Token use of the last turn ---
+
+let usageText = "";
+
+function compact(n) {
+  return n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`;
+}
+
+// Both backends report tokens, under different names. Cost comes from OpenRouter only.
+export function usageSummary(usage) {
+  const u = usage ?? {};
+  const cached = (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+  const input = u.prompt_tokens ?? (u.input_tokens !== undefined ? u.input_tokens + cached : null);
+  const output = u.completion_tokens ?? u.output_tokens ?? null;
+  if (input === null && output === null) return "";
+  const parts = [`${compact(input ?? 0)} in / ${compact(output ?? 0)} out`];
+  if (typeof u.cost === "number" && u.cost > 0) parts.push("$" + u.cost.toFixed(4));
+  return parts.join(" ");
+}
+
+export function showUsage(usage) {
+  usageText = usageSummary(usage);
+  renderModelLine();
 }
 
 export async function loadModelLine() {

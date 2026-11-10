@@ -1,7 +1,7 @@
 // One turn: POST the message, then consume the SSE reply.
 // fetch + ReadableStream, because native EventSource cannot POST a body.
 
-import { applyAllyMetrics, applyAllySummary } from "./ally.js";
+import { applyAllyMetrics, applyAllySummary, showUsage } from "./ally.js";
 import { watchForQuestion } from "./questions.js";
 import { loadSessions, selectSession } from "./sessions.js";
 import { state } from "./state.js";
@@ -110,6 +110,7 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
       if (!visible()) continue;
       if (type === "done") {
         questionPending = Boolean(data.question_pending);
+        showUsage(data.usage);
         break;
       }
       const handle = HANDLERS[type];
