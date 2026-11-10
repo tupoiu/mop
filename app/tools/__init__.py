@@ -82,9 +82,14 @@ class ToolRegistry:
     allowed_tools: tuple[str, ...]
 
 
+def qualified_name(tool_name: str) -> str:
+    """The name the model sees for a local tool."""
+    return f"mcp__local__{tool_name}"
+
+
 def _registry(tools: list[SdkMcpTool[Any]]) -> ToolRegistry:
     mcp_server = create_sdk_mcp_server(name="local", version="0.1.0", tools=tools)
-    allowed_tools = tuple(f"mcp__local__{tool.name}" for tool in tools)
+    allowed_tools = tuple(qualified_name(tool.name) for tool in tools)
     return ToolRegistry(mcp_server=mcp_server, allowed_tools=allowed_tools)
 
 
@@ -108,17 +113,24 @@ def discover_tools() -> ToolRegistry:
     return _registry(list(_static_tools()))
 
 
-def build_registry(ctx: ToolContext | None) -> ToolRegistry:
+def turn_tools(ctx: ToolContext | None) -> list[SdkMcpTool[Any]]:
     """The static tools plus every module's ``build_tools(ctx)``, for one turn.
 
     Without a context, only the static tools. A builder that raises is logged and skipped.
     """
-    if ctx is None:
-        return discover_tools()
     tools = list(_static_tools())
+    if ctx is None:
+        return tools
     for builder in _builders():
         try:
             tools.extend(builder(ctx))
         except Exception:
             logger.exception("tool builder %r failed", builder)
-    return _registry(tools)
+    return tools
+
+
+def build_registry(ctx: ToolContext | None) -> ToolRegistry:
+    """The MCP registry of ``turn_tools(ctx)``. Without a context, the cached static one."""
+    if ctx is None:
+        return discover_tools()
+    return _registry(turn_tools(ctx))

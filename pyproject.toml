@@ -107,6 +107,10 @@ ignore_names = [
     "mop_block_request",
     "own",
     "checkin",
+    # OpenAI-style request fields.
+    "parameters",
+    "tool_calls",
+    "tool_call_id",
 ]
 
 [tool.mypy]
