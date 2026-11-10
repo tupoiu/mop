@@ -64,6 +64,10 @@ class GrantOut(TypedDict):
     granted: bool
 
 
+class GrantListOut(TypedDict):
+    block_ids: list[str]
+
+
 class _StarBody(BaseModel):
     starred: bool
 
@@ -138,6 +142,14 @@ async def _grant_target(request: Request, session_id: str, block_id: str) -> Non
     if await get_session(db, session_id) is None:
         raise _not_found("session")
     await _existing_block(request, block_id)
+
+
+@api.get("/sessions/{session_id}/grants")
+async def _list_grants(request: Request, session_id: str) -> GrantListOut:
+    db = request.app.state.settings.conversations_db_path
+    if await get_session(db, session_id) is None:
+        raise _not_found("session")
+    return GrantListOut(block_ids=sorted(await blocks.granted_block_ids(db, session_id)))
 
 
 @api.put("/sessions/{session_id}/grants/{block_id}")

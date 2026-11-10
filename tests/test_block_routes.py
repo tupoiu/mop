@@ -169,6 +169,7 @@ async def test_get_block_with_versions(
     assert body["title"] == "Demo"
     assert body["session_id"] == session_id
     assert body["version"] == 2
+    assert body["starred"] is False
     assert [(v["version"], v["url"]) for v in body["versions"]] == [
         (1, f"/b/{block_id}/v/1"),
         (2, f"/b/{block_id}/v/2"),
@@ -214,6 +215,18 @@ async def test_grant_and_revoke(client: httpx.AsyncClient, db_file: Path, block_
         assert resp.status_code == 200
         assert resp.json() == {"session_id": other, "block_id": block_id, "granted": False}
     assert await blocks.granted_block_ids(db_file, other) == set()
+
+
+async def test_list_grants(client: httpx.AsyncClient, db_file: Path, block_id: str) -> None:
+    other = (await create_session(db_file, title="other")).id
+    assert (await client.get(f"/api/sessions/{other}/grants")).json() == {"block_ids": []}
+
+    await client.put(f"/api/sessions/{other}/grants/{block_id}")
+    resp = await client.get(f"/api/sessions/{other}/grants")
+    assert resp.status_code == 200
+    assert resp.json() == {"block_ids": [block_id]}
+
+    assert (await client.get("/api/sessions/no-such-session/grants")).status_code == 404
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])

@@ -91,6 +91,7 @@ Tool results are JSON text, so the frontend can render them without new event ki
 - `GET /api/blocks`: all blocks, newest first: `id, title, session_id, starred, version, created_at, updated_at`.
 - `GET /api/blocks/{id}`: one block plus its version list.
 - `PUT /api/blocks/{id}/star` with `{"starred": bool}`.
+- `GET /api/sessions/{sid}/grants`: `{"block_ids": [...]}`, the blocks granted to the chat. 404 for an unknown chat.
 - `PUT /api/sessions/{sid}/grants/{block_id}`: allow the chat to see the block. Idempotent.
 - `DELETE /api/sessions/{sid}/grants/{block_id}`: revoke.
 
