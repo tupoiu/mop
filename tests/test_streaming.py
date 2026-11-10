@@ -64,7 +64,7 @@ def _make_stream(*events: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture()
+@pytest.fixture
 async def client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[httpx.AsyncClient]:
@@ -104,7 +104,7 @@ async def client(
         await task
 
 
-@pytest.fixture()
+@pytest.fixture
 async def session_id(client: httpx.AsyncClient) -> str:
     resp = await client.post("/api/sessions", json={})
     assert resp.status_code == 200

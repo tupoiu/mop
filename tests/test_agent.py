@@ -340,7 +340,8 @@ async def test_first_event_is_metrics_reflecting_sent_user_message(
     assert first.message_count == 1  # type: ignore[attr-defined]
     assert first.user_words == 3  # type: ignore[attr-defined]
     assert first.agent_words == 0  # type: ignore[attr-defined]
-    assert isinstance(first.uk_time, str) and first.uk_time  # type: ignore[attr-defined]
+    assert isinstance(first.uk_time, str)  # type: ignore[attr-defined]
+    assert first.uk_time  # type: ignore[attr-defined]
 
 
 async def test_summary_event_precedes_done_and_carries_analysis_and_refreshed_metrics(

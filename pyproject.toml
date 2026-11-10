@@ -60,6 +60,12 @@ select = [
     "ASYNC",  # flake8-async
     "RUF",    # ruff-specific rules
     "PLC0415",# import should be at top of file
+    "PT",     # flake8-pytest-style
+    "PTH",    # flake8-use-pathlib
+    "LOG",    # flake8-logging
+    "G",      # flake8-logging-format
+    "PERF",   # perflint
+    "T20",    # flake8-print
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -69,6 +75,9 @@ select = [
 # module-load side effects); the top-level-import guardrail only matters for app code.
 "tests/**" = ["PLC0415"]
 "tests_e2e/**" = ["PLC0415"]
+# Command-line scripts report to stdout.
+"scripts/**" = ["T20"]
+"cities-project/**" = ["T20"]
 
 [tool.mypy]
 python_version = "3.11"

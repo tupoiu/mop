@@ -118,7 +118,5 @@ class ClaudeCodeBackend:
         chunks: list[str] = []
         async for message in query(prompt=prompt, options=ClaudeAgentOptions(model=model)):
             if isinstance(message, AssistantMessage):
-                for block in message.content:
-                    if isinstance(block, TextBlock):
-                        chunks.append(block.text)
+                chunks.extend(b.text for b in message.content if isinstance(b, TextBlock))
         return "".join(chunks)

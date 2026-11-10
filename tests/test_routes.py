@@ -18,7 +18,7 @@ import httpx
 import pytest
 
 
-@pytest.fixture()
+@pytest.fixture
 async def client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[httpx.AsyncClient]:

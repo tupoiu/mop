@@ -19,7 +19,7 @@ def _required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CONVERSATIONS_DB_PATH", ":memory:")
 
 
-@pytest.fixture()
+@pytest.fixture
 async def lifespan_app(_required_env: None) -> AsyncIterator[httpx.AsyncClient]:
     """Start the FastAPI app via its ASGI lifespan, then yield an httpx client."""
     # Import after env vars are patched

@@ -87,7 +87,7 @@ def test_a_script_reaching_the_network_is_rejected(tmp_path, capsys):
         pytest.skip("no bubblewrap: nothing is containing the work")
 
 
-@pytest.mark.parametrize("saved, expected", [
+@pytest.mark.parametrize(("saved", "expected"), [
     ("np.zeros((128, 128))", "is (128, 128), not (256, 256)"),
     ("np.zeros((256, 256), dtype=int)", "not a float dtype"),
     ("np.full((256, 256), np.nan)", "contains NaN or infinity"),
@@ -138,4 +138,5 @@ def test_render_spans_the_full_range(tmp_path):
     code_viz.render(ramp, dest)
     with Image.open(dest) as img:
         pixels = np.asarray(img)
-    assert pixels.min() == 0 and pixels.max() == 255
+    assert pixels.min() == 0
+    assert pixels.max() == 255

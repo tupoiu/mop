@@ -381,7 +381,8 @@ def test_run_full_code_viz_city_with_fake_author(tmp_path):
     # --render puts each work's image beside it in the log, which is permanent.
     for work_id in ("w0001", "w0002", "w0003"):
         png = city.log / f"{work_id}.png"
-        assert png.is_file() and png.read_bytes()[:4] == b"\x89PNG"
+        assert png.is_file()
+        assert png.read_bytes()[:4] == b"\x89PNG"
     # The prompt is the scripts themselves — text, as for any other work.
     assert "np.savez" in city.build_prompt()
 
