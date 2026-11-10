@@ -21,7 +21,6 @@ cat > "$CONF/containers.conf" <<EOF
 netns = "host"
 pidns = "host"
 utsns = "host"
-cgroups = "disabled"
 
 [engine]
 runtime = "crun"
