@@ -96,8 +96,10 @@ function addToolBlock(summaryText, bodyText) {
   scrollToBottom();
 }
 
+// Local MCP tools are shown by their short name.
 export function addToolCall(name, input) {
-  addToolBlock(`Tool: ${name}`, JSON.stringify(input, null, 2));
+  const short = String(name ?? "").replace(/^mcp__local__/, "");
+  addToolBlock(`Tool: ${short}`, JSON.stringify(input, null, 2));
 }
 
 // A block tool's result is drawn as the block itself, or as its Allow prompt.

@@ -125,3 +125,12 @@ def test_composer_grows_with_its_text(page: Page, stub_url: str) -> None:
     assert before
     assert after
     assert after["height"] > before["height"] + 40
+
+
+def test_changing_the_hash_opens_that_chat(page: Page, stub_url: str) -> None:
+    page.goto(f"{stub_url}/")
+    expect(page.locator("#session-list li").first).to_be_visible()
+
+    page.evaluate(f"() => {{ location.hash = '{HISTORY_SESSION_ID}'; }}")
+    expect(page.locator("#session-list li.active")).to_have_text("Stored history")
+    expect(page.locator(".bubble.user")).to_have_text(["look it up"])

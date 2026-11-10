@@ -310,6 +310,9 @@ html, body {
 pre:hover .copy-code,
 .copy-code:focus-visible { opacity: 1; }
 
+/* The pane scrolls. Its rows must keep their height, not shrink to fit. */
+.conversation > * { flex-shrink: 0; }
+
 /* HTML block: a sandboxed frame with a title strip. */
 .block-card {
   align-self: stretch;
@@ -321,8 +324,9 @@ pre:hover .copy-code,
 
 .block-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
 }
@@ -358,7 +362,7 @@ pre:hover .copy-code,
 
 /* The user can drag the stage taller. The frame fills it. */
 .block-stage {
-  height: 380px;
+  height: min(440px, 60vh);
   min-height: 120px;
   resize: vertical;
   overflow: hidden;

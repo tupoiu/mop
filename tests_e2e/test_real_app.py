@@ -8,8 +8,10 @@ model is called.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -56,6 +58,21 @@ def _fake_provider() -> FastAPI:
     return app
 
 
+def _seed_demo_chats(db_path: Path, backup_dir: Path) -> Any:
+    """Run scripts/seed_demo_blocks.py: two chats with HTML blocks, no model calls."""
+    path = Path(__file__).resolve().parent.parent / "scripts" / "seed_demo_blocks.py"
+    spec = importlib.util.spec_from_file_location("seed_demo_blocks", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    # seed() starts its own event loop. Playwright already runs one on this thread.
+    worker = threading.Thread(target=module.seed, args=(db_path, backup_dir))
+    worker.start()
+    worker.join()
+    return module
+
+
 def _serve(app: FastAPI | str, port: int) -> uvicorn.Server:
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     threading.Thread(target=server.run, daemon=True).start()
@@ -80,6 +97,7 @@ def app_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     }
     saved = {key: os.environ.get(key) for key in env}
     os.environ.update(env)
+    _seed_demo_chats(data_dir / "conversations.db", data_dir / "block-backups")
     provider = _serve(_fake_provider(), provider_port)
     # Settings are read from the environment when the app starts.
     from app.main import create_app
@@ -126,3 +144,111 @@ def test_security_headers_on_the_shell(page: Page, app_url: str) -> None:
     headers = response.headers
     assert headers["x-frame-options"] == "DENY"
     assert headers["x-content-type-options"] == "nosniff"
+
+
+# --- HTML blocks, on the seeded demo chats (specs/html-blocks/spec.md) ---
+
+BOIDS_ID = "de70b10c0001"
+
+
+def _open_chat(page: Page, app_url: str, title: str) -> None:
+    page.goto(f"{app_url}/")
+    page.locator("#session-list li", has_text=title).click()
+    expect(page.locator(".bubble.user").first).to_be_visible()
+
+
+def test_block_runs_inline_in_a_sandboxed_frame(page: Page, app_url: str) -> None:
+    _open_chat(page, app_url, "Boids flocking simulation")
+
+    cards = page.locator(".block-card")
+    expect(cards).to_have_count(2)
+    expect(cards.locator(".block-title")).to_have_text(["Boids", "Boids with a hawk"])
+    expect(cards.nth(0).locator(".block-version")).to_have_text("v1 (latest v2)")
+    expect(cards.nth(1).locator(".block-version")).to_have_text("v2")
+
+    frame_el = cards.nth(1).locator("iframe")
+    expect(frame_el).to_have_attribute("src", f"/b/{BOIDS_ID}/v/2")
+    assert "allow-same-origin" not in (frame_el.get_attribute("sandbox") or "")
+
+    # The block really runs: its script drew a canvas.
+    frame = cards.nth(1).frame_locator("iframe")
+    expect(frame.locator("canvas")).to_be_visible()
+
+
+def test_block_cannot_reach_mop_or_the_network(page: Page, app_url: str) -> None:
+    _open_chat(page, app_url, "Boids flocking simulation")
+    handle = page.locator(".block-card iframe").nth(1).element_handle()
+    assert handle is not None
+    frame = handle.content_frame()
+    assert frame is not None
+    frame.wait_for_selector("canvas")
+
+    assert frame.evaluate("() => self.origin") == "null"
+    probe = """async (url) => {
+        try { await fetch(url); return "reached"; } catch (e) { return "blocked"; }
+    }"""
+    assert frame.evaluate(probe, f"{app_url}/api/sessions") == "blocked"
+    assert frame.evaluate(probe, "https://example.com/") == "blocked"
+    storage = """() => {
+        try { localStorage.setItem("k", "v"); return "open"; } catch (e) { return "blocked"; }
+    }"""
+    assert frame.evaluate(storage) == "blocked"
+    # The frame cannot reach into the page that embeds it.
+    parent = """() => {
+        try { return String(parent.document.title); } catch (e) { return "blocked"; }
+    }"""
+    assert frame.evaluate(parent) == "blocked"
+
+
+def test_block_permalink_is_sandboxed_as_a_top_level_page(page: Page, app_url: str) -> None:
+    response = page.goto(f"{app_url}/b/{BOIDS_ID}")
+    assert response is not None
+    assert response.status == 200
+    csp = response.headers["content-security-policy"]
+    assert csp.startswith("sandbox allow-scripts")
+    assert "allow-same-origin" not in csp
+    assert "connect-src 'none'" in csp
+    assert "x-frame-options" not in response.headers
+
+    expect(page.locator("canvas")).to_be_visible()
+    assert page.evaluate("() => self.origin") == "null"
+
+
+def test_block_stop_run_and_star(page: Page, app_url: str) -> None:
+    _open_chat(page, app_url, "Pomodoro interval timer")
+    card = page.locator(".block-card")
+    expect(card).to_have_count(1)
+    # The seed data stars this block. The card learns that from the server.
+    star = card.get_by_role("button", name=re.compile("Star"))
+    expect(star).to_have_attribute("aria-pressed", "true")
+
+    card.get_by_role("button", name="Stop").click()
+    expect(card.locator("iframe")).to_have_count(0)
+    expect(card.locator(".block-idle")).to_have_text("Stopped.")
+    card.get_by_role("button", name="Run").click()
+    expect(card.locator("iframe")).to_have_count(1)
+
+    star.click()
+    expect(star).to_have_attribute("aria-pressed", "false")
+    page.reload()
+    expect(card.get_by_role("button", name=re.compile("Star"))).to_have_attribute(
+        "aria-pressed", "false"
+    )
+
+
+def test_allow_button_grants_the_chat_access(page: Page, app_url: str) -> None:
+    _open_chat(page, app_url, "Pomodoro interval timer")
+    prompt = page.locator(".block-request")
+    expect(prompt).to_contain_text("Boids with a hawk")
+    allow = prompt.get_by_role("button")
+    expect(allow).to_have_text("Allow this chat to see it")
+    expect(allow).to_be_enabled()
+
+    allow.click()
+    expect(allow).to_have_text("Allowed")
+    expect(allow).to_be_disabled()
+    expect(page.locator("#composer-input")).to_have_value("Allowed: Boids with a hawk.")
+
+    # The grant is stored on the server, so a reload still shows it.
+    page.reload()
+    expect(page.locator(".block-request button")).to_have_text("Allowed")

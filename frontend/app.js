@@ -91,6 +91,11 @@ async function init() {
 
   const fromHash = sessionIdFromHash();
   if (fromHash) await selectSession(fromHash);
+  // A pasted link or an edited URL changes only the hash. The page does not reload.
+  window.addEventListener("hashchange", () => {
+    const id = sessionIdFromHash();
+    if (id && id !== state.activeSessionId) selectSession(id);
+  });
 }
 
 if (typeof document !== "undefined") {
