@@ -85,6 +85,16 @@ We could in theory parallelise this across subagents.
 
 - **Add importlinter with acyclic-siblings and fix up dependency spaghetti** https://seddonym.me/2025/11/12/six-lines-of-code/
 
+- **Layer the app as datatypes, DAL, then business logic** Today the row types live in the feature modules (`QuestionRow` in `questions.py`, `BlockRow` in `blocks.py`, `CheckinKind` in `checkins.py`). `sqlite_dal` imports them, so the feature logic sits below the DAL and gets storage through callables. Target layers, bottom up:
+  1. Datatypes with no methods: dataclasses, enums and TypedDicts only.
+  2. `sqlite_dal`, which imports only the datatypes.
+  3. Business logic modules (`questions`, `blocks`, `checkins`, `ally`, ...), which may call the DAL directly.
+  4. Routes, `agent`, `main`.
+
+  Move the types out, drop the `store` callable in `questions`, and update the import-linter layers to match. Decide what counts as "without methods": e.g. `QuestionRow.answered` and `Window.holds` would move into logic.
+
+- **Replace block backups with regular DB backups** Block versions are also written as gzip to `BLOCKS_BACKUP_DIR` by `blocks.write_backup`. That is a data store outside the DAL, which CLAUDE.md forbids. Delete it: `write_backup`, `BLOCKS_BACKUP_DIR`, `scripts/restore_blocks.py`, and the backup step in `scripts/seed_demo_blocks.py`. Back up the whole SQLite database on a schedule instead (e.g. `sqlite3 .backup` or `VACUUM INTO` to a dated file, keeping the last N). The seed script should also write through `sqlite_dal`, not raw SQL.
+
 ### Coding agents
 
 - For bigger codebases, it's hard to orient yourself just based on the file tree. You don't know the significance of each part. If we provided a map to an architect which is responsible for designing refactors, it might choose more important refactors. (sidenote: how do consultants quickly orient themselves in new businesses?).
