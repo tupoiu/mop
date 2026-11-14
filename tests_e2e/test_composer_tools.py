@@ -4,7 +4,7 @@ import re
 
 from playwright.sync_api import Page, expect
 
-_WORDS_LINE = re.compile(r"^Random words: (\w+, ){4}\w+$")
+_WORDS_LINE = re.compile(r"^Random words: \w+$")
 
 
 def test_alt_arrows_step_through_chats(page: Page, stub_url: str) -> None:
@@ -25,7 +25,7 @@ def test_alt_arrows_step_through_chats(page: Page, stub_url: str) -> None:
     expect(active).to_have_text("stub-ses")
 
 
-def test_random_words_button_appends_a_line(page: Page, stub_url: str) -> None:
+def test_random_words_button_adds_one_word_per_press(page: Page, stub_url: str) -> None:
     page.goto(f"{stub_url}/")
     composer = page.locator("#composer-input")
     composer.fill("Name my boat.")
@@ -35,8 +35,16 @@ def test_random_words_button_appends_a_line(page: Page, stub_url: str) -> None:
     typed, blank, words = composer.input_value().split("\n")
     assert (typed, blank) == ("Name my boat.", "")
     assert _WORDS_LINE.match(words), words
-    assert len(set(words.removeprefix("Random words: ").split(", "))) == 5
     expect(composer).to_be_focused()
+
+    page.locator("#random-words").click()
+    page.locator("#random-words").click()
+
+    typed, blank, more = composer.input_value().split("\n")
+    assert (typed, blank) == ("Name my boat.", "")
+    assert re.match(r"^Random words: (\w+, ){2}\w+$", more), more
+    assert more.startswith(f"{words}, ")
+    assert len(set(more.removeprefix("Random words: ").split(", "))) == 3
 
 
 def test_random_words_palette_command(page: Page, stub_url: str) -> None:
