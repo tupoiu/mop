@@ -1,6 +1,16 @@
 import json
 from dataclasses import asdict, dataclass
+from enum import StrEnum
 from typing import Any, Literal
+
+
+class TopicClass(StrEnum):
+    """Ally topic classes. Each value is the wire string the UI shows."""
+
+    PROGRAMMING_ADJACENT = "Programming-adjacent"
+    PHILOSOPHICAL = "Philosophical"
+    SCIENTIFIC = "Scientific"
+    OTHER = "Other"
 
 
 @dataclass(frozen=True)
@@ -33,6 +43,8 @@ class DoneEvent:
     session_id: str
     usage: dict[str, Any]
     is_error: bool
+    # A marked question is being written for this chat.
+    question_pending: bool = False
     kind: Literal["done"] = "done"
 
 
@@ -54,7 +66,7 @@ class AllyMetricsEvent:
 @dataclass(frozen=True)
 class AllySummaryEvent:
     topic: str
-    classification: str
+    classification: TopicClass
     agent_words: int
     user_words: int
     message_count: int

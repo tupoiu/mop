@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boids</title>
+<style>
+  :root { color-scheme: light dark; --bg: #0f1419; --fg: #e6e1cf; --muted: #8a9199; --accent: #ffb454; }
+  @media (prefers-color-scheme: light) { :root { --bg: #fafafa; --fg: #1f2430; --muted: #6b7280; --accent: #d97706; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  canvas { flex: 1; width: 100%; min-height: 260px; display: block; touch-action: none; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; padding: 10px 12px; border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent); }
+  label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
+  label span b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div class="controls">
+  <label><span>Birds <b id="countOut"></b></span><input id="count" type="range" min="10" max="400" value="160"></label>
+  <label><span>Separation <b id="sepOut"></b></span><input id="sep" type="range" min="0" max="3" step="0.05" value="1.5"></label>
+  <label><span>Alignment <b id="aliOut"></b></span><input id="ali" type="range" min="0" max="3" step="0.05" value="1.0"></label>
+  <label><span>Cohesion <b id="cohOut"></b></span><input id="coh" type="range" min="0" max="3" step="0.05" value="0.9"></label>
+  <label><span>Speed <b id="spdOut"></b></span><input id="spd" type="range" min="1" max="6" step="0.1" value="3"></label>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById("sky");
+  const ctx = canvas.getContext("2d");
+  const $ = (id) => document.getElementById(id);
+  const css = getComputedStyle(document.documentElement);
+  const colors = () => ({ bg: css.getPropertyValue("--bg").trim(), fg: css.getPropertyValue("--fg").trim(), accent: css.getPropertyValue("--accent").trim() });
+
+  let W = 0, H = 0, dpr = 1;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth; H = canvas.clientHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  const params = {};
+  const bind = (id, out, fmt) => {
+    const el = $(id), o = $(out);
+    const read = () => { params[id] = parseFloat(el.value); o.textContent = fmt(params[id]); };
+    el.addEventListener("input", read); read();
+  };
+  bind("count", "countOut", (v) => v.toFixed(0));
+  bind("sep", "sepOut", (v) => v.toFixed(2));
+  bind("ali", "aliOut", (v) => v.toFixed(2));
+  bind("coh", "cohOut", (v) => v.toFixed(2));
+  bind("spd", "spdOut", (v) => v.toFixed(1));
+
+  const birds = [];
+  const spawn = () => {
+    const a = Math.random() * Math.PI * 2;
+    return { x: Math.random() * W, y: Math.random() * H, vx: Math.cos(a), vy: Math.sin(a) };
+  };
+  function syncCount() {
+    while (birds.length < params.count) birds.push(spawn());
+    birds.length = Math.min(birds.length, params.count);
+  }
+
+  const VIEW = 48, CROWD = 18;
+  // Uniform grid so each bird only checks its neighbours.
+  function grid() {
+    const cells = new Map();
+    for (const b of birds) {
+      const k = ((b.x / VIEW) | 0) + "," + ((b.y / VIEW) | 0);
+      let list = cells.get(k); if (!list) cells.set(k, (list = [])); list.push(b);
+    }
+    return cells;
+  }
+
+  function step() {
+    syncCount();
+    const cells = grid();
+    const max = params.spd, maxForce = 0.06;
+    for (const b of birds) {
+      let ax = 0, ay = 0, cx = 0, cy = 0, sx = 0, sy = 0, n = 0;
+      const gx = (b.x / VIEW) | 0, gy = (b.y / VIEW) | 0;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const list = cells.get((gx + i) + "," + (gy + j)); if (!list) continue;
+        for (const o of list) {
+          if (o === b) continue;
+          const dx = o.x - b.x, dy = o.y - b.y, d2 = dx * dx + dy * dy;
+          if (d2 > VIEW * VIEW) continue;
+          n++; ax += o.vx; ay += o.vy; cx += o.x; cy += o.y;
+          if (d2 < CROWD * CROWD && d2 > 0) { sx -= dx / d2; sy -= dy / d2; }
+        }
+      }
+      let fx = 0, fy = 0;
+      if (n) {
+        fx += (ax / n - b.vx) * params.ali * 0.05;
+        fy += (ay / n - b.vy) * params.ali * 0.05;
+        fx += (cx / n - b.x) * params.coh * 0.0006;
+        fy += (cy / n - b.y) * params.coh * 0.0006;
+        fx += sx * params.sep * 0.9;
+        fy += sy * params.sep * 0.9;
+      }
+      const f = Math.hypot(fx, fy);
+      if (f > maxForce * 4) { fx *= (maxForce * 4) / f; fy *= (maxForce * 4) / f; }
+      b.vx += fx; b.vy += fy;
+      const s = Math.hypot(b.vx, b.vy) || 1;
+      const target = Math.min(max, Math.max(max * 0.5, s));
+      b.vx = (b.vx / s) * target; b.vy = (b.vy / s) * target;
+      b.x = (b.x + b.vx + W) % W; b.y = (b.y + b.vy + H) % H;
+    }
+  }
+
+  function draw() {
+    const c = colors();
+    ctx.fillStyle = c.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = c.accent;
+    for (const b of birds) {
+      const a = Math.atan2(b.vy, b.vx);
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(a);
+      ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, 3); ctx.lineTo(-2, 0); ctx.lineTo(-4, -3); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function frame() {
+    step();
+    draw();
+    requestAnimationFrame(frame);
+  }
+  syncCount();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

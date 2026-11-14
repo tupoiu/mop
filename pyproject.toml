@@ -7,10 +7,10 @@ dependencies = [
     "claude-agent-sdk>=0.1.80",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.30",
-    "sse-starlette>=2.1",
     "aiosqlite>=0.20",
     "httpx>=0.27",
     "pydantic>=2.7",
+    "typing-extensions>=4.15.0",
 ]
 
 [dependency-groups]
@@ -23,6 +23,10 @@ dev = [
     "mypy>=1.11",
     "pytest-timeout>=2.4.0",
     "pytest-playwright>=0.5",
+    "deptry>=0.25.1",
+    "playwright>=1.60.0",
+    "import-linter>=2.16",
+    "vulture>=2.16",
 ]
 
 [build-system]
@@ -41,6 +45,10 @@ timeout_method = "thread"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# cities-project modules import each other as top-level names.
+src = [".", "cities-project", "cities-project/validators"]
+# Agent worktrees are other checkouts of this repo.
+extend-exclude = [".claude"]
 
 [tool.ruff.lint]
 select = [
@@ -58,6 +66,12 @@ select = [
     "ASYNC",  # flake8-async
     "RUF",    # ruff-specific rules
     "PLC0415",# import should be at top of file
+    "PT",     # flake8-pytest-style
+    "PTH",    # flake8-use-pathlib
+    "LOG",    # flake8-logging
+    "G",      # flake8-logging-format
+    "PERF",   # perflint
+    "T20",    # flake8-print
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -67,6 +81,38 @@ select = [
 # module-load side effects); the top-level-import guardrail only matters for app code.
 "tests/**" = ["PLC0415"]
 "tests_e2e/**" = ["PLC0415"]
+# Command-line scripts report to stdout.
+"scripts/**" = ["T20"]
+"cities-project/**" = ["T20"]
+
+[tool.deptry]
+# cities-project is a workspace member with its own dependency list.
+extend_exclude = ["cities-project", "\\.claude"]
+
+[tool.deptry.per_rule_ignores]
+# The debug scripts are dev tooling.
+DEP004 = ["playwright"]
+
+[tool.vulture]
+paths = ["app"]
+# FastAPI registers these handlers through decorators.
+ignore_decorators = ["@_api.*", "@api.*", "@pages.*", "@application.middleware"]
+# Response fields read by serialisation, and enum members reached by iteration.
+ignore_names = [
+    "uk_time",
+    "ally_model",
+    "PHILOSOPHICAL",
+    "block_ids",
+    "mop_block",
+    "mop_block_request",
+    "own",
+    "checkin",
+    # OpenAI-style request fields.
+    "parameters",
+    "tool_calls",
+    "tool_call_id",
+    "PARTLY",
+]
 
 [tool.mypy]
 python_version = "3.11"
@@ -99,6 +145,17 @@ cmd = "ruff check ."
 help = "Type-check the app with mypy (strict)."
 cmd = "mypy"
 
+[tool.poe.tasks.check]
+help = "Run every check: ruff, mypy, deptry, import-linter, vulture, pytest."
+sequence = [
+    "lint",
+    "types",
+    { cmd = "deptry ." },
+    { cmd = "lint-imports" },
+    { cmd = "vulture" },
+    "test",
+]
+
 [tool.poe.tasks.format]
 help = "Format the codebase with ruff."
 cmd = "ruff format ."
@@ -120,3 +177,36 @@ shell = "rm -f \"${CONVERSATIONS_DB_PATH:-conversations.db}\" && echo 'database 
 members = [
     "cities-project",
 ]
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "App modules depend downwards only"
+type = "layers"
+containers = ["app"]
+layers = [
+    "main",
+    "block_routes | checkin_routes | question_routes | agent",
+    "ally",
+    "backends",
+    "tools | db | config",
+    "questions",
+    "events | blocks | checkins | snippet | system_prompt",
+]
+# A new module must be given a layer.
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Backends share only the base vocabulary"
+type = "layers"
+containers = ["app.backends"]
+layers = [
+    "claude_code | openrouter",
+    "base",
+]
+
+[[tool.importlinter.contracts]]
+name = "No import cycles between sibling packages"
+type = "acyclic_siblings"
+ancestors = ["app"]

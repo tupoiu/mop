@@ -19,3 +19,10 @@ unset (the SDK picks). `openrouter` returns `OPENROUTER_MODEL`.
 - The Ally panel header carries its own model in the same light grey.
 
 Both are static per-process, fetched once on load.
+
+## Token use
+
+After a turn ends, the statusline also shows that turn's tokens, from the `done` event's
+`usage`: `3.2k in / 410 out`, and the cost when the backend reports one (OpenRouter).
+Input counts cached tokens too. It is cleared when the user opens another chat.
+It is the last turn only. Nothing is stored or summed.

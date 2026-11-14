@@ -19,7 +19,7 @@ def _open(page: Page, stub_url: str) -> None:
 def test_shortcut_opens_palette_with_focus_and_escape_closes(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     expect(page.locator("#palette-input")).to_be_focused()
-    expect(page.locator("#palette-list li")).to_have_count(5)
+    expect(page.locator("#palette-list li")).to_have_count(10)
 
     page.keyboard.press("Escape")
     expect(page.locator("#palette")).to_be_hidden()
@@ -38,9 +38,9 @@ def test_arrow_and_enter_run_highlighted_command(page: Page, stub_url: str) -> N
     _open(page, stub_url)
     expect(page.locator("#model-line")).to_contain_text("web: search")
 
-    # Search chats -> New Chat -> Toggle Web Search.
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("ArrowDown")
+    # Search chats -> Search in chats -> Blocks -> New Chat -> Toggle Web Search.
+    for _ in range(4):
+        page.keyboard.press("ArrowDown")
     expect(page.locator('#palette-list li[aria-selected="true"]')).to_contain_text("Web Search")
     page.keyboard.press("Enter")
 
@@ -94,9 +94,13 @@ def test_slash_hint_enters_chat_search_and_opens_chat(page: Page, stub_url: str)
     _open(page, stub_url)
     page.keyboard.press("Enter")  # First row is "/ Search chats…".
     expect(page.locator("#palette-input")).to_have_value("/")
-    expect(page.locator("#palette-list .palette-label")).to_have_text(["stub-ses"])
+    expect(page.locator("#palette-list .palette-label")).to_have_text(
+        ["stub-ses", "Stored history", "Slow reply"]
+    )
     # Stub date is 2026-01-01 UTC; local time may make it 31 Dec 2025.
-    expect(page.locator("#palette-list .palette-meta")).to_have_text([re.compile(r"^\d+ \w{3}")])
+    expect(page.locator("#palette-list .palette-meta").first).to_have_text(
+        re.compile(r"^\d+ \w{3}")
+    )
 
     page.keyboard.press("Enter")
     expect(page.locator("#palette")).to_be_hidden()

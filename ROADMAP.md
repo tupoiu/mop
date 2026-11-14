@@ -4,7 +4,7 @@ Ideas and enhancements to consider for future development. These are not committ
 
 ## Backend / AI
 
-- **Model router**: Partly done — `AGENT_BACKEND=openrouter` routes turns through OpenRouter (`app/backends/`, `specs/pluggable-backends/spec.md`). Still to do: **tool use over OpenRouter**, i.e. expose `app/tools/` as OpenAI-style function definitions and run the call loop in-process so `tool_call`/`tool_result` events work on that backend too. Per-session backend/model choice (rather than one global env var) is the natural next step after that.
+- **Model router**: Partly done — `AGENT_BACKEND=openrouter` routes turns through OpenRouter (`app/backends/`, `specs/pluggable-backends/spec.md`). **Tool use over OpenRouter** is done too: `app/tools/` is exposed as OpenAI-style function definitions and the call loop runs in-process, so `tool_call`/`tool_result` events work on that backend. **Per-chat model choice** is done as well: `Set Model for This Chat…` in the palette, any model id, with a shortlist from `MODEL_CHOICES`. Still to do: per-chat *backend* choice (rather than one global env var).
 - **[low priority] SDK subprocess cleanup on disconnect**: Verify that abandoning the `stream_turn` async generator (on client disconnect) causes the SDK to terminate the underlying `claude` CLI Node subprocess. If not, add an explicit `finally: await gen.aclose()` in the SSE generator in `main.py`. Prevents orphaned subprocesses accumulating in production. See `research/learning-from-open-webui.md` win 4.
 - ~~**Auto-generated session titles**~~: Done — the ally analysis topic is written as the session title via `db.update_session_title` (`app/agent.py`).
 - **[low priority] Structured turn logging**: After each `ResultMessage` in `agent.py`, emit a single `logger.info(...)` line capturing `session_id`, `sdk_session_id`, `is_error`, and `usage`. Zero-cost observability for debugging cost and error patterns in production. See `research/learning-from-open-webui.md` win 6.
@@ -14,7 +14,7 @@ Ideas and enhancements to consider for future development. These are not committ
 - **Component library**: Evaluate adopting a component library (e.g., shadcn/ui, Radix UI, or similar) for the frontend to improve UI consistency, accessibility, and development speed.
 - **TypeScript frontend**: Convert the plain-JS frontend to TypeScript for type safety across the SSE event shapes, API response types, and module boundaries. We could also refactor directly to Svelte.
 - **Web search toggle**: A sidebar or composer button that enables/disables the SDK's built-in web search tool for the current session. Web search is available but currently excluded from `ALLOWED_TOOLS`; toggling it adds/removes the tool's qualified name from the list passed to `ClaudeAgentOptions`. The UI should clearly indicate when web access is active.
-- **Markdown rendering in messages**: Message content is currently rendered as plain text via `textContent`, so Claude's Markdown output (headings, lists, code blocks, bold, links) shows as literal characters. Render it as Markdown instead — `marked` for parsing plus `DOMPurify` to sanitize the HTML before insertion. This makes URLs clickable for free via autolinking; just post-process anchors to add `target="_blank"` and `rel="noopener noreferrer"`.
+- ~~**Markdown rendering in messages**~~: Done — `frontend/markdown.js`, `specs/conversation-pane/spec.md`. Images are shown as links, not loaded (prompt-injection leak path). Original note: Message content is currently rendered as plain text via `textContent`, so Claude's Markdown output (headings, lists, code blocks, bold, links) shows as literal characters. Render it as Markdown instead — `marked` for parsing plus `DOMPurify` to sanitize the HTML before insertion. This makes URLs clickable for free via autolinking; just post-process anchors to add `target="_blank"` and `rel="noopener noreferrer"`.
 - ~~Model version statusline~~: Done. Display the active Claude model version and effort level (e.g. `claude-sonnet-4-6 · effort: high`) in a small statusline element in the UI — footer or sidebar — so the user can always see which model and effort setting is backing the current session. Read both values from env vars already used by `agent.py` and expose them via a `/api/config` endpoint; the frontend fetches it once on load. Note: with a model router, values reflect configured alias and client-side effort — routers don't return effort and typically echo the alias, not the resolved version.
 
 ## The ally
@@ -26,7 +26,7 @@ For many cases, AI should be an ally, not an impartial party.
   - The current time in the UK (use python for this)
   - The current length of the conversation in words/and messages (e.g. "10000/300W (A/U), 50M" for a conversation with 10000 words from the agent, 300 from the user, and 50 messages)
 
-- **Ally summary extensions** As well as the basic functionality about sleeping and length of time, it would be nice to be forced to stop and be aware of e.g. whether I've eaten, whether I've been on a walk before noon (on a non-work day). In addition it would be worth thinking about the question of dependence and how not to depend on AI to look after myself, but instead look after myself naturally. This could be done by asking leading questions like "Are you forgetting something?" or "Are you in the right place?"
+- **Ally summary extensions** Status: V1 built as check-ins — one leading question at set times, Send held until acknowledged, at most once a day each (`specs/ally-checkins/spec.md`, `ALLY_CHECKINS=off` to disable). Original note: As well as the basic functionality about sleeping and length of time, it would be nice to be forced to stop and be aware of e.g. whether I've eaten, whether I've been on a walk before noon (on a non-work day). In addition it would be worth thinking about the question of dependence and how not to depend on AI to look after myself, but instead look after myself naturally. This could be done by asking leading questions like "Are you forgetting something?" or "Are you in the right place?"
 
 ### Sandboxed building of HTML blocks and contraptions
 
@@ -38,9 +38,12 @@ I'd love a couple of chats in the database to demo these in action, too (take ca
 
 ### Responsive voice control
 
+Status: browser-only prototype built (`voice` under the composer, `specs/voice/spec.md`). Speech in, the first three sentences of the reply spoken, hands-free loop. Not built: a separate fast model for the quick answer, and voice-driven coding in a container.
+
 I'd love to be able to have responsive voice control which gives a quick answer (maybe we spin off a new thread in parallel?) and then expands on it if it's helpful. Latency for the quick answer starting of under 1-2 seconds would be ideal. It should be able to be kicked off from the chat (and use the history of that chat). Also I'd like to be able to mix it with coding (i.e. it'd be nice to be able to say "make a version of that in your container")
 
 ### Marked questions
+Status: V1 built, off by default (`MARKED_QUESTIONS=on`). See `specs/marked-questions/spec.md`.
 
 I recently edited my system prompt for Claude web to include instructions to "In the past I have tended to get stuck thinking more than doing - ask a specific question that can be marked, and let the ceremony be small - markable question (multiple choice can work), I answer with the verifiable answer and continue the thread of the conversation in parallel. In your thinking block (so I can’t see it), check you know the answer, otherwise estimate if you would be able to find out with one or two googles and fetches. Don’t dwell on the answer to the question unless I get it wrong (or ask about it)."
 
@@ -54,13 +57,13 @@ I think we want the process to look roughly like this:
 
 ## Uncategorised
 
-- **Random words** It's easy to get weirder and more creative results out of an AI by passing in a selection of random words. Add a button on the taskbar to add random words. Also, if it's been developed, add a command palette function for this.
+- ~~**Random words**~~ Done — `+ random words` under the composer and the `Add Random Words` palette command (`frontend/words.js`). Original note: It's easy to get weirder and more creative results out of an AI by passing in a selection of random words. Add a button on the taskbar to add random words. Also, if it's been developed, add a command palette function for this.
 
 - ~~**Command palette**~~: Done — Ctrl+Shift+P opens it with New Chat and the web search/fetch/offline toggles (`specs/command-palette/spec.md`). The Random words item can add its command here.
 
-- **Conversation text search** In the command palette, `//` searches inside the text of conversations, the way `/` searches chat titles.
+- ~~**Conversation text search**~~ Done — `//` in the command palette searches message text through `GET /api/search`; Enter opens the chat at the message (`specs/command-palette/spec.md`). Original note: In the command palette, `//` searches inside the text of conversations, the way `/` searches chat titles.
 
-- **Keybinds** Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
+- ~~**Keybinds**~~ Done — Alt+Up / Alt+Down work everywhere; browsers keep Ctrl+PageUp / Ctrl+PageDown for their own tabs (`specs/conversation-pane/spec.md`). Original note: Other than the command palette, add "Ctrl + PageUp/ Alt + Up" and "Ctrl + PageDown/ Alt + Down" Keybinds to shift between chats.
 
 - **Refactor away from "golden-value tests" to typed structures** As of 28/06/2026, in test_ally.py, we have a "golden-value" test which fixes values of strings so that the ally panel's dependents can't break. To start with, the ally panel shouldn't really have dependents, but more importantly, fixing string values in tests locks in functionality that we want to be able to refactor. We should move to reflecting these specific values with enums/StrEnums. In addition we should do a sweep through the codebase of all other uses of this pattern, and audit them to see whether it makes sense to refactor. We may be able to do this with Haiku/a small model.
 
@@ -101,3 +104,5 @@ We could in theory parallelise this across subagents.
   - Ruff `TID251`/`TID253` — ban specific imports with zero new tools
   - Frontend (post-TS migration): **dependency-cruiser** (boundary rules, cycles), **knip** (dead exports)
   - Bundle everything into one `make check` / `check.sh` command, wire it into pre-commit, and reference it from CLAUDE.md / kiro-verify-completion so agents get the feedback in-loop rather than in CI they never read.
+
+- **Agent sets "load by default" on a contraption** Each HTML block gets a "load by default" flag (`specs/contraptions-page/spec.md`). The agent that makes a block should be able to set the flag, for example through `create_html_block` and `update_html_block`. A block the agent knows is heavy then starts as "Load" and does not run by itself.

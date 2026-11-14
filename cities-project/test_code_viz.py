@@ -9,10 +9,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "validators"))
 
-import code_viz  # noqa: E402
+import code_viz
 
 PREAMBLE = "import numpy as np\nfrom pathlib import Path\nPath('out').mkdir(exist_ok=True)\n"
 
@@ -41,7 +42,6 @@ def test_render_writes_a_greyscale_png_beside_the_work(tmp_path):
     assert judge(tmp_path, VALID, "--render") == 0
     png = tmp_path / "w0001.png"
     assert png.is_file()
-    from PIL import Image
     with Image.open(png) as img:
         assert img.size == (256, 256)
         assert img.mode == "L"
@@ -87,7 +87,7 @@ def test_a_script_reaching_the_network_is_rejected(tmp_path, capsys):
         pytest.skip("no bubblewrap: nothing is containing the work")
 
 
-@pytest.mark.parametrize("saved, expected", [
+@pytest.mark.parametrize(("saved", "expected"), [
     ("np.zeros((128, 128))", "is (128, 128), not (256, 256)"),
     ("np.zeros((256, 256), dtype=int)", "not a float dtype"),
     ("np.full((256, 256), np.nan)", "contains NaN or infinity"),
@@ -113,7 +113,9 @@ def test_an_npz_under_any_single_name_is_accepted(tmp_path):
 
 
 def test_a_file_that_is_not_an_npz_is_rejected(tmp_path, capsys):
-    source = "from pathlib import Path\nPath('out').mkdir()\nPath('out/art.npz').write_text('nope')\n"
+    source = (
+        "from pathlib import Path\nPath('out').mkdir()\nPath('out/art.npz').write_text('nope')\n"
+    )
     assert judge(tmp_path, source) == 1
     assert "could not be read as an npz" in reason(capsys)
 
@@ -126,7 +128,6 @@ def test_an_unreadable_work_is_reported_not_crashed(tmp_path, capsys):
 def test_render_scales_a_constant_array_flat(tmp_path):
     dest = tmp_path / "flat.png"
     code_viz.render(np.full((256, 256), 0.5), dest)
-    from PIL import Image
     with Image.open(dest) as img:
         assert np.asarray(img).max() == 0
 
@@ -135,7 +136,7 @@ def test_render_spans_the_full_range(tmp_path):
     dest = tmp_path / "ramp.png"
     ramp = np.tile(np.linspace(-3.0, 7.0, 256), (256, 1))
     code_viz.render(ramp, dest)
-    from PIL import Image
     with Image.open(dest) as img:
         pixels = np.asarray(img)
-    assert pixels.min() == 0 and pixels.max() == 255
+    assert pixels.min() == 0
+    assert pixels.max() == 255

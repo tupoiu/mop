@@ -1,3 +1,4 @@
+import logging
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -27,7 +28,6 @@ def test_load_settings_with_required_vars(monkeypatch):
 
     settings = load_settings()
 
-    assert settings.anthropic_api_key == "key"
     assert settings.conversations_db_path == Path("conversations.db")
     assert settings.anthropic_model is None
     assert settings.ally_late_window == "21:30-05:00"
@@ -78,12 +78,11 @@ def test_load_settings_missing_api_key_raises(monkeypatch):
 
 def test_settings_is_frozen():
     settings = Settings(
-        anthropic_api_key="b",
         conversations_db_path=Path("x"),
         anthropic_model=None,
     )
     with pytest.raises(FrozenInstanceError):
-        settings.anthropic_api_key = "c"  # type: ignore[misc]
+        settings.anthropic_model = "c"  # type: ignore[misc]
 
 
 def test_default_backend_is_claude_code(monkeypatch):
@@ -138,7 +137,7 @@ def test_openrouter_backend_does_not_require_anthropic_key(monkeypatch):
     monkeypatch.setenv("AGENT_BACKEND", "openrouter")
     monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
 
-    assert load_settings().anthropic_api_key == ""
+    assert load_settings().agent_backend == "openrouter"
 
 
 def test_unknown_backend_raises(monkeypatch):
@@ -147,4 +146,51 @@ def test_unknown_backend_raises(monkeypatch):
     monkeypatch.setenv("AGENT_BACKEND", "gpt5000")
 
     with pytest.raises(RuntimeError, match="AGENT_BACKEND"):
+        load_settings()
+
+
+def test_unset_env_vars_log_their_defaults(monkeypatch, caplog):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret-anthropic")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-secret-openrouter")
+    monkeypatch.setenv("ALLY_LATE_WINDOW", "22:00-06:00")
+
+    with caplog.at_level(logging.INFO, logger="app.config"):
+        load_settings()
+
+    assert "CONVERSATIONS_DB_PATH is unset" in caplog.text
+    assert "ANTHROPIC_MODEL is unset" in caplog.text
+    assert "ALLY_LATE_WINDOW" not in caplog.text
+    assert "sk-secret" not in caplog.text
+
+
+def test_settings_repr_hides_the_openrouter_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_BACKEND", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret-value")
+    from app.config import load_settings
+
+    settings = load_settings()
+
+    assert settings.openrouter_api_key == "sk-or-secret-value"
+    assert "sk-or-secret-value" not in repr(settings)
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(None, False), ("off", False), ("on", True)])
+def test_marked_questions_setting(monkeypatch, raw, expected):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    monkeypatch.delenv("MARKED_QUESTIONS", raising=False)
+    if raw is not None:
+        monkeypatch.setenv("MARKED_QUESTIONS", raw)
+
+    assert load_settings().marked_questions is expected
+
+
+@pytest.mark.parametrize("raw", ["yes", "true", "1", "ON"])
+def test_marked_questions_rejects_other_values(monkeypatch, raw):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    monkeypatch.setenv("MARKED_QUESTIONS", raw)
+
+    with pytest.raises(RuntimeError, match="MARKED_QUESTIONS"):
         load_settings()

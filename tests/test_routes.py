@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import httpx
 import pytest
 
+from app.db import append_message
 
-@pytest.fixture()
+
+@pytest.fixture
 async def client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[httpx.AsyncClient]:
@@ -131,3 +134,140 @@ async def test_get_model_reports_backend_and_models(client: httpx.AsyncClient) -
     # ANTHROPIC_MODEL is unset in this fixture, so the SDK picks the model.
     assert body["model"] == "CLI default"
     assert body["ally_model"] == "claude-haiku-4-5-20251001"
+
+
+# ---------------------------------------------------------------------------
+# GET /api/search
+# ---------------------------------------------------------------------------
+
+
+async def _add_texts(db_file: Path, session_id: str, texts: list[str]) -> None:
+    for text in texts:
+        await append_message(
+            db_file,
+            session_id=session_id,
+            role="user",
+            kind="text",
+            content_json=json.dumps({"text": text}),
+        )
+
+
+async def test_search_returns_hits_in_the_documented_shape(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    session = (await client.post("/api/sessions", json={"title": "Fruit"})).json()
+    await _add_texts(tmp_path / "test.db", session["id"], ["I like Apples a lot"])
+
+    resp = await client.get("/api/search", params={"q": "  apple  "})
+    assert resp.status_code == 200
+    [hit] = resp.json()["results"]
+    assert set(hit) == {
+        "session_id",
+        "session_title",
+        "ord",
+        "role",
+        "created_at",
+        "snippet",
+        "match_start",
+        "match_end",
+    }
+    assert hit["session_id"] == session["id"]
+    assert hit["session_title"] == "Fruit"
+    assert hit["role"] == "user"
+    assert hit["snippet"][hit["match_start"] : hit["match_end"]] == "Apple"
+
+
+async def test_search_ignores_queries_under_two_chars(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    session = (await client.post("/api/sessions", json={})).json()
+    await _add_texts(tmp_path / "test.db", session["id"], ["a b c"])
+
+    for q in ["", "a", " a ", "   "]:
+        resp = await client.get("/api/search", params={"q": q})
+        assert resp.status_code == 200
+        assert resp.json() == {"results": []}
+    assert (await client.get("/api/search")).json() == {"results": []}
+
+
+async def test_search_clamps_limit(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    session = (await client.post("/api/sessions", json={})).json()
+    await _add_texts(tmp_path / "test.db", session["id"], [f"hit {i}" for i in range(105)])
+
+    async def count(limit: int) -> int:
+        resp = await client.get("/api/search", params={"q": "hit", "limit": limit})
+        assert resp.status_code == 200
+        return len(resp.json()["results"])
+
+    assert await count(0) == 1
+    assert await count(-5) == 1
+    assert await count(3) == 3
+    assert await count(1000) == 100
+    default = await client.get("/api/search", params={"q": "hit"})
+    assert len(default.json()["results"]) == 50
+
+
+# ----- rename and delete -----
+
+
+async def test_rename_session_trims_and_persists(client: httpx.AsyncClient) -> None:
+    created = (await client.post("/api/sessions", json={})).json()
+
+    resp = await client.patch(f"/api/sessions/{created['id']}", json={"title": "  Tide tables  "})
+
+    assert resp.status_code == 200
+    assert resp.json()["title"] == "Tide tables"
+    listed = (await client.get("/api/sessions")).json()["sessions"]
+    assert [s["title"] for s in listed if s["id"] == created["id"]] == ["Tide tables"]
+
+
+@pytest.mark.parametrize("title", ["", "   ", "x" * 121])
+async def test_rename_session_rejects_bad_titles(client: httpx.AsyncClient, title: str) -> None:
+    created = (await client.post("/api/sessions", json={})).json()
+    resp = await client.patch(f"/api/sessions/{created['id']}", json={"title": title})
+    assert resp.status_code == 422
+
+
+async def test_rename_and_delete_unknown_session_are_404(client: httpx.AsyncClient) -> None:
+    assert (await client.patch("/api/sessions/nope", json={"title": "x"})).status_code == 404
+    assert (await client.delete("/api/sessions/nope")).status_code == 404
+
+
+async def test_delete_session_removes_it_and_its_messages(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    from app.db import list_messages
+
+    db = tmp_path / "test.db"
+    keep = (await client.post("/api/sessions", json={"title": "keep"})).json()["id"]
+    gone = (await client.post("/api/sessions", json={"title": "gone"})).json()["id"]
+    for sid in (keep, gone):
+        await append_message(
+            db, session_id=sid, role="user", kind="text", content_json='{"text": "hi"}'
+        )
+
+    resp = await client.delete(f"/api/sessions/{gone}")
+
+    assert resp.status_code == 204
+    assert resp.content == b""
+    ids = [s["id"] for s in (await client.get("/api/sessions")).json()["sessions"]]
+    assert ids == [keep]
+    assert await list_messages(db, gone) == []
+    assert len(await list_messages(db, keep)) == 1
+    assert (await client.get(f"/api/sessions/{gone}/messages")).status_code == 404
+
+
+async def test_delete_session_refused_while_a_turn_runs(client: httpx.AsyncClient) -> None:
+    from app.main import app
+
+    sid = (await client.post("/api/sessions", json={})).json()["id"]
+    lock = asyncio.Lock()
+    await lock.acquire()
+    app.state.session_locks[sid] = lock
+    try:
+        resp = await client.delete(f"/api/sessions/{sid}")
+    finally:
+        lock.release()
+
+    assert resp.status_code == 409
+    assert (await client.get(f"/api/sessions/{sid}/messages")).status_code == 200

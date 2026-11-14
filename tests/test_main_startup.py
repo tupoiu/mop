@@ -6,7 +6,8 @@ Uses httpx.AsyncClient with a manual ASGI lifespan call to properly exercise sta
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator
+import logging
+from collections.abc import AsyncIterator, Iterator
 
 import httpx
 import pytest
@@ -19,7 +20,7 @@ def _required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CONVERSATIONS_DB_PATH", ":memory:")
 
 
-@pytest.fixture()
+@pytest.fixture
 async def lifespan_app(_required_env: None) -> AsyncIterator[httpx.AsyncClient]:
     """Start the FastAPI app via its ASGI lifespan, then yield an httpx client."""
     # Import after env vars are patched
@@ -110,3 +111,62 @@ async def test_session_locks_is_empty_at_startup(lifespan_app: httpx.AsyncClient
     from app.main import app
 
     assert app.state.session_locks == {}
+
+
+# ---------------------------------------------------------------------------
+# Logging: app.* records reach uvicorn's handlers
+# ---------------------------------------------------------------------------
+
+
+class _Collect(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+@pytest.fixture
+def uvicorn_only_logging(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Collect]:
+    """Mimic uvicorn's default config: a handler on "uvicorn" only."""
+    handler = _Collect()
+    app_logger = logging.getLogger("app")
+    uvicorn_error = logging.getLogger("uvicorn.error")
+    levels = (app_logger.level, uvicorn_error.level)
+    monkeypatch.setattr(app_logger, "handlers", [])
+    monkeypatch.setattr(logging.getLogger("uvicorn"), "handlers", [handler])
+    uvicorn_error.setLevel(logging.INFO)
+    try:
+        yield handler
+    finally:
+        # setLevel also clears the per-logger enabled cache.
+        app_logger.setLevel(levels[0])
+        uvicorn_error.setLevel(levels[1])
+
+
+def test_app_info_logs_reach_uvicorn_handler(
+    uvicorn_only_logging: _Collect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import _show_app_logs
+
+    # pytest adds capture handlers to root for the test call; uvicorn adds none.
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+
+    logging.getLogger("app.config").info("dropped before setup")
+    _show_app_logs()
+    logging.getLogger("app.config").info("shown after setup")
+    logging.getLogger("app.config").debug("below uvicorn's level")
+
+    assert uvicorn_only_logging.messages == ["shown after setup"]
+
+
+def test_app_logs_left_alone_when_root_is_configured(
+    uvicorn_only_logging: _Collect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import _show_app_logs
+
+    monkeypatch.setattr(logging.getLogger(), "handlers", [logging.NullHandler()])
+    _show_app_logs()
+
+    assert logging.getLogger("app").handlers == []

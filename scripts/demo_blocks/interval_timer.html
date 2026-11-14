@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interval timer</title>
+<style>
+  :root { color-scheme: light dark; --bg: #11151c; --fg: #e8e6e3; --muted: #8b949e; --work: #f97316; --rest: #22c55e; --track: #2a313c; }
+  @media (prefers-color-scheme: light) { :root { --bg: #ffffff; --fg: #111827; --muted: #6b7280; --work: #ea580c; --rest: #16a34a; --track: #e5e7eb; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  main { max-width: 420px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .dial { position: relative; width: min(260px, 80vw); aspect-ratio: 1; }
+  .dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .dial circle { fill: none; stroke-width: 10; }
+  .track { stroke: var(--track); }
+  .arc { stroke: var(--work); stroke-linecap: round; transition: stroke 0.3s; }
+  .readout { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .time { font-size: clamp(36px, 14vw, 56px); font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .phase { text-transform: uppercase; letter-spacing: 0.12em; font-size: 12px; color: var(--muted); }
+  .round { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .buttons { display: flex; gap: 8px; }
+  button { font: inherit; font-weight: 600; padding: 8px 18px; border-radius: 999px; border: 1px solid var(--muted); background: transparent; color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .settings { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .settings label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+  .settings input { font: inherit; width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--track); background: transparent; color: var(--fg); font-variant-numeric: tabular-nums; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .presets button { font-weight: 500; padding: 4px 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="dial">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="track" cx="60" cy="60" r="52"></circle>
+      <circle class="arc" id="arc" cx="60" cy="60" r="52"></circle>
+    </svg>
+    <div class="readout">
+      <div class="phase" id="phase">Ready</div>
+      <div class="time" id="time">25:00</div>
+      <div class="round" id="round">Round 1 of 4</div>
+    </div>
+  </div>
+  <div class="buttons">
+    <button class="primary" id="start">Start</button>
+    <button id="skip">Skip</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div class="settings">
+    <label>Work (min)<input id="work" type="number" min="0.25" max="180" step="0.25" value="25"></label>
+    <label>Rest (min)<input id="rest" type="number" min="0.25" max="60" step="0.25" value="5"></label>
+    <label>Rounds<input id="rounds" type="number" min="1" max="20" step="1" value="4"></label>
+  </div>
+  <div class="presets">
+    <button data-p="25,5,4">Pomodoro 25/5</button>
+    <button data-p="50,10,3">Deep work 50/10</button>
+    <button data-p="0.5,0.25,8">Tabata-ish 30s/15s</button>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const arc = $("arc");
+  const R = 52, C = 2 * Math.PI * R;
+  arc.style.strokeDasharray = C;
+
+  const state = { phase: "ready", round: 1, endsAt: 0, remaining: 0, total: 0, running: false };
+  const cfg = () => ({
+    work: Math.max(0.25, parseFloat($("work").value) || 25) * 60000,
+    rest: Math.max(0.25, parseFloat($("rest").value) || 5) * 60000,
+    rounds: Math.max(1, parseInt($("rounds").value, 10) || 4),
+  });
+
+  // Tones are synthesised; nothing is fetched.
+  let audio = null;
+  function beep(freq, ms, times) {
+    try {
+      audio = audio || new AudioContext();
+      for (let i = 0; i < times; i++) {
+        const t = audio.currentTime + i * (ms / 1000 + 0.08);
+        const osc = audio.createOscillator(), gain = audio.createGain();
+        osc.frequency.value = freq; osc.type = "sine";
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(t); osc.stop(t + ms / 1000 + 0.02);
+      }
+    } catch (e) { /* Audio is optional. */ }
+  }
+
+  const fmt = (ms) => {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  };
+
+  function render() {
+    const c = cfg();
+    const left = state.running ? state.endsAt - performance.now() : state.remaining;
+    const total = state.total || c.work;
+    $("time").textContent = fmt(state.phase === "ready" ? c.work : left);
+    $("phase").textContent = { ready: "Ready", work: "Work", rest: "Rest", done: "Done" }[state.phase];
+    $("round").textContent = state.phase === "done" ? c.rounds + " rounds complete" : "Round " + state.round + " of " + c.rounds;
+    const frac = state.phase === "ready" ? 1 : state.phase === "done" ? 0 : Math.max(0, left / total);
+    arc.style.strokeDashoffset = C * (1 - frac);
+    arc.style.stroke = state.phase === "rest" ? "var(--rest)" : "var(--work)";
+    $("start").textContent = state.running ? "Pause" : state.phase === "ready" || state.phase === "done" ? "Start" : "Resume";
+  }
+
+  function enter(phase) {
+    const c = cfg();
+    state.phase = phase;
+    state.total = phase === "work" ? c.work : phase === "rest" ? c.rest : 0;
+    state.remaining = state.total;
+    state.endsAt = performance.now() + state.total;
+  }
+
+  function advance() {
+    const c = cfg();
+    if (state.phase === "work") {
+      if (state.round >= c.rounds) { state.phase = "done"; state.running = false; beep(660, 180, 3); return; }
+      enter("rest"); beep(520, 250, 2);
+    } else {
+      state.round += 1; enter("work"); beep(880, 250, 1);
+    }
+  }
+
+  function tick() {
+    if (state.running && performance.now() >= state.endsAt) advance();
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  $("start").addEventListener("click", () => {
+    if (state.running) {
+      state.remaining = state.endsAt - performance.now(); state.running = false;
+    } else {
+      if (state.phase === "ready" || state.phase === "done") { state.round = 1; enter("work"); beep(880, 200, 1); }
+      state.endsAt = performance.now() + state.remaining; state.running = true;
+    }
+  });
+  $("skip").addEventListener("click", () => {
+    if (state.phase === "work" || state.phase === "rest") { const was = state.running; advance(); if (!was) state.remaining = state.total; }
+  });
+  $("reset").addEventListener("click", () => { state.phase = "ready"; state.round = 1; state.running = false; state.total = 0; });
+  for (const b of document.querySelectorAll("[data-p]")) {
+    b.addEventListener("click", () => {
+      const [w, r, n] = b.dataset.p.split(",");
+      $("work").value = w; $("rest").value = r; $("rounds").value = n;
+      $("reset").click();
+    });
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

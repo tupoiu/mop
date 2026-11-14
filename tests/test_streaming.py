@@ -64,7 +64,7 @@ def _make_stream(*events: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture()
+@pytest.fixture
 async def client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[httpx.AsyncClient]:
@@ -104,7 +104,7 @@ async def client(
         await task
 
 
-@pytest.fixture()
+@pytest.fixture
 async def session_id(client: httpx.AsyncClient) -> str:
     resp = await client.post("/api/sessions", json={})
     assert resp.status_code == 200
@@ -288,6 +288,10 @@ async def test_send_message_returns_409_when_session_locked(
     )
     assert resp.status_code == 409
     assert resp.json()["error"] == "session_busy"
+
+    # The rejected message is not in the history. It used to be saved, then refused.
+    stored = (await client.get(f"/api/sessions/{session_id}/messages")).json()["messages"]
+    assert [json.loads(m["content_json"])["text"] for m in stored] == ["first"]
 
     # Unblock the first stream so the fixture cleans up
     unblock.set()

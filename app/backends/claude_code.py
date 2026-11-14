@@ -4,7 +4,8 @@ Keeps conversation state provider-side: turns resume by ``sdk_session_id``,
 so the stored transcript is not replayed.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from dataclasses import replace
 from typing import Any
 
 from claude_agent_sdk import (
@@ -32,12 +33,17 @@ from app.backends.base import (
 )
 from app.config import Settings
 from app.db import MessageRow
+from app.system_prompt import read_system_prompt
+from app.tools._context import ToolContext
 
 
 def build_options(
-    settings: Settings, sdk_session_id: str | None, web: WebAccess = DEFAULT_WEB
+    settings: Settings,
+    sdk_session_id: str | None,
+    web: WebAccess = DEFAULT_WEB,
+    tool_context: ToolContext | None = None,
 ) -> ClaudeAgentOptions:
-    registry = tools.discover_tools()
+    registry = tools.build_registry(tool_context)
     web_tools = [name for name, on in (("WebSearch", web.search), ("WebFetch", web.fetch)) if on]
     return ClaudeAgentOptions(
         mcp_servers={"local": registry.mcp_server},
@@ -45,6 +51,7 @@ def build_options(
         resume=sdk_session_id,
         model=settings.anthropic_model,
         include_partial_messages=True,
+        system_prompt=read_system_prompt(settings.system_prompt_file),
     )
 
 
@@ -68,9 +75,13 @@ CLI_DEFAULT_MODEL = "CLI default"
 
 class ClaudeCodeBackend:
     name = "claude_code"
+    web_search = True
 
     def get_model(self, settings: Settings) -> str:
         return settings.anthropic_model or CLI_DEFAULT_MODEL
+
+    def with_model(self, settings: Settings, model: str) -> Settings:
+        return replace(settings, anthropic_model=model)
 
     async def stream(
         self,
@@ -80,8 +91,9 @@ class ClaudeCodeBackend:
         history: list[MessageRow],
         resume_id: str | None,
         web: WebAccess = DEFAULT_WEB,
-    ) -> AsyncIterator[BackendEvent]:
-        options = build_options(settings, resume_id, web)
+        tool_context: ToolContext | None = None,
+    ) -> AsyncGenerator[BackendEvent, None]:
+        options = build_options(settings, resume_id, web, tool_context)
         async for message in query(prompt=prompt, options=options):
             if isinstance(message, StreamEvent):
                 raw = message.event
@@ -115,10 +127,37 @@ class ClaudeCodeBackend:
                 return
 
     async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
-        chunks: list[str] = []
-        async for message in query(prompt=prompt, options=ClaudeAgentOptions(model=model)):
-            if isinstance(message, AssistantMessage):
-                for block in message.content:
-                    if isinstance(block, TextBlock):
-                        chunks.append(block.text)
-        return "".join(chunks)
+        return await _reply_text(prompt, ClaudeAgentOptions(model=model))
+
+    async def ask_fork(
+        self,
+        settings: Settings,
+        *,
+        prompt: str,
+        history: list[MessageRow],
+        resume_id: str | None,
+    ) -> str:
+        # The CLI holds the transcript, so ``history`` is not replayed.
+        if resume_id is None:
+            raise ValueError("ask_fork needs a session to fork")
+        return await _reply_text(prompt, build_fork_options(settings, resume_id))
+
+
+def build_fork_options(settings: Settings, resume_id: str) -> ClaudeAgentOptions:
+    """A one-turn fork of the session. ``tools=[]`` turns off every built-in tool."""
+    return ClaudeAgentOptions(
+        resume=resume_id,
+        fork_session=True,
+        tools=[],
+        max_turns=1,
+        model=settings.anthropic_model,
+        system_prompt=read_system_prompt(settings.system_prompt_file),
+    )
+
+
+async def _reply_text(prompt: str, options: ClaudeAgentOptions) -> str:
+    chunks: list[str] = []
+    async for message in query(prompt=prompt, options=options):
+        if isinstance(message, AssistantMessage):
+            chunks.extend(b.text for b in message.content if isinstance(b, TextBlock))
+    return "".join(chunks)

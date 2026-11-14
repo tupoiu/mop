@@ -1,10 +1,14 @@
 import logging
 import pkgutil
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import httpx
 import pytest
 from claude_agent_sdk import SdkMcpTool, tool
+
+from app.tools._context import ToolContext
 
 # ----- 4.1: example tools -----
 
@@ -17,12 +21,83 @@ def test_echo_module_exports_a_tool() -> None:
     assert TOOLS[0].name == "echo"
 
 
-def test_read_url_module_exports_a_tool() -> None:
-    from app.tools.read_url import TOOLS
+def _ctx(tmp_path: Path, *, web_fetch: bool) -> ToolContext:
+    return ToolContext(
+        db_path=tmp_path / "t.db",
+        session_id="s",
+        blocks_backup_dir=tmp_path / "bk",
+        web_fetch=web_fetch,
+    )
 
-    assert len(TOOLS) == 1
-    assert isinstance(TOOLS[0], SdkMcpTool)
-    assert TOOLS[0].name == "read_url"
+
+def test_read_url_is_offered_only_while_web_fetch_is_on(tmp_path: Path) -> None:
+    from app.tools import turn_tools
+    from app.tools.read_url import build_tools
+
+    assert build_tools(_ctx(tmp_path, web_fetch=False)) == []
+    on = build_tools(_ctx(tmp_path, web_fetch=True))
+    assert [t.name for t in on] == ["read_url"]
+    assert isinstance(on[0], SdkMcpTool)
+
+    # No context (a side-model call) and a turn with fetch off both leave it out.
+    assert "read_url" not in [t.name for t in turn_tools(None)]
+    assert "read_url" not in [t.name for t in turn_tools(_ctx(tmp_path, web_fetch=False))]
+    assert "read_url" in [t.name for t in turn_tools(_ctx(tmp_path, web_fetch=True))]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:10000/api/sessions",
+        "http://localhost/",
+        "http://10.0.0.5/",
+        "http://192.168.1.1/admin",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::1]/",
+        "http://100.64.0.1/",
+    ],
+)
+async def test_read_url_refuses_private_addresses(url: str) -> None:
+    from app.tools.read_url import read_url
+
+    with pytest.raises(ValueError, match="not a public address"):
+        await read_url.handler({"url": url})
+
+
+def _mock_client(handler: httpx.MockTransport) -> httpx.AsyncClient:
+    from app.tools.read_url import refuse_private_hosts
+
+    return httpx.AsyncClient(
+        transport=handler, follow_redirects=True, event_hooks={"request": [refuse_private_hosts]}
+    )
+
+
+async def test_read_url_fetches_a_public_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.tools import read_url as module
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text="tide tables"))
+    monkeypatch.setattr(module, "_client", lambda: _mock_client(transport))
+
+    result = await module.read_url.handler({"url": "http://93.184.216.34/"})
+
+    assert result["content"][0]["text"] == "tide tables"
+
+
+async def test_read_url_refuses_a_redirect_to_a_private_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public page answers with a redirect to mop's own API."""
+    from app.tools import read_url as module
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "93.184.216.34":
+            return httpx.Response(302, headers={"location": "http://127.0.0.1:10000/api/sessions"})
+        return httpx.Response(200, text="private data")
+
+    monkeypatch.setattr(module, "_client", lambda: _mock_client(httpx.MockTransport(respond)))
+
+    with pytest.raises(ValueError, match="not a public address"):
+        await module.read_url.handler({"url": "http://93.184.216.34/"})
 
 
 async def test_echo_handler_returns_input_unchanged() -> None:
@@ -53,12 +128,12 @@ async def test_echo_handler_rejects_missing_required_field() -> None:
 # ----- 4.2: production smoke -----
 
 
-def test_app_tools_registers_both_examples() -> None:
+def test_app_tools_registers_the_static_example() -> None:
     from app.tools import discover_tools
 
     registry = discover_tools()
     assert registry.mcp_server is not None
-    assert sorted(registry.allowed_tools) == ["mcp__local__echo", "mcp__local__read_url"]
+    assert sorted(registry.allowed_tools) == ["mcp__local__echo"]
 
 
 # ----- 4.2: extract_tools (TOOLS-attribute contract) -----

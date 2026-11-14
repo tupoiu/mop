@@ -13,11 +13,11 @@ from app.backends.base import AssistantText, Completed, Delta
 from app.backends.openrouter import OpenRouterBackend, build_messages
 from app.config import Settings
 from app.db import MessageRow
+from app.events import TopicClass
 
 
 def _settings(backend: str = "openrouter", **overrides: Any) -> Settings:
     base: dict[str, Any] = {
-        "anthropic_api_key": "k",
         "conversations_db_path": Path("/dev/null"),
         "anthropic_model": None,
         "agent_backend": backend,
@@ -41,7 +41,7 @@ def _msg(role: str, text: str, ord_: int = 1, kind: str = "text") -> MessageRow:
 @pytest.fixture(autouse=True)
 def _stub_analyze(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
-        return AllyAnalysis(topic="Test topic", classification="Other")
+        return AllyAnalysis(topic="Test topic", classification=TopicClass.OTHER)
 
     monkeypatch.setattr("app.ally.analyze", fake_analyze)
 
@@ -196,6 +196,7 @@ async def test_stream_turn_over_openrouter_emits_same_event_contract(
         history: Any,
         resume_id: str | None,
         web: Any = None,
+        tool_context: Any = None,
     ) -> AsyncIterator[Any]:
         yield Delta(text="Hel")
         yield Delta(text="lo")
@@ -227,3 +228,67 @@ def test_get_model_reports_configured_model() -> None:
         "claude-opus-5"
     )
     assert claude.get_model(_settings("claude_code")) == "CLI default"
+
+
+# ----- ask_fork -----
+
+
+async def test_openrouter_ask_fork_replays_history_plus_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = {"choices": [{"message": {"content": '{"question": null}'}}]}
+    seen = _mock_transport(monkeypatch, lambda r: httpx.Response(200, json=payload))
+    history = [_msg("user", "hi", 1), _msg("assistant", "hello", 2)]
+
+    text = await OpenRouterBackend().ask_fork(
+        _settings(openrouter_model="x/chat"), prompt="Pause.", history=history, resume_id="gen-1"
+    )
+
+    assert text == '{"question": null}'
+    body = json.loads(seen[0].content)
+    assert body["model"] == "x/chat"
+    assert "stream" not in body
+    assert body["messages"] == [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello"},
+        {"role": "user", "content": "Pause."},
+    ]
+
+
+async def test_claude_code_ask_fork_forks_the_session_without_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from claude_agent_sdk import AssistantMessage, TextBlock
+
+    seen: list[tuple[str, Any]] = []
+
+    async def fake_query(*, prompt: str, options: Any = None) -> AsyncIterator[Any]:
+        seen.append((prompt, options))
+        yield AssistantMessage(content=[TextBlock(text="{}")], model="claude")
+
+    monkeypatch.setattr("app.backends.claude_code.query", fake_query)
+
+    text = await backends.ClaudeCodeBackend().ask_fork(
+        _settings("claude_code", anthropic_model="claude-x"),
+        prompt="Pause.",
+        history=[_msg("user", "not replayed", 1)],
+        resume_id="sdk-1",
+    )
+
+    assert text == "{}"
+    prompt, options = seen[0]
+    assert prompt == "Pause."
+    assert options.resume == "sdk-1"
+    assert options.fork_session is True
+    assert options.tools == []
+    assert options.max_turns == 1
+    assert options.mcp_servers == {}
+    assert options.allowed_tools == []
+    assert options.model == "claude-x"
+
+
+async def test_claude_code_ask_fork_needs_a_session() -> None:
+    with pytest.raises(ValueError, match="fork"):
+        await backends.ClaudeCodeBackend().ask_fork(
+            _settings("claude_code"), prompt="p", history=[], resume_id=None
+        )

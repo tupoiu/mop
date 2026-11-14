@@ -8,6 +8,7 @@ from app.events import (
     TextEvent,
     ToolCallEvent,
     ToolResultEvent,
+    TopicClass,
     serialize,
 )
 
@@ -67,7 +68,12 @@ def test_done_event_roundtrip():
     raw = serialize(DoneEvent(session_id="abc", usage={"input_tokens": 10}, is_error=False))
     kind, data, _ = _parse_frame(raw)
     assert kind == "done"
-    assert data == {"session_id": "abc", "usage": {"input_tokens": 10}, "is_error": False}
+    assert data == {
+        "session_id": "abc",
+        "usage": {"input_tokens": 10},
+        "is_error": False,
+        "question_pending": False,
+    }
 
 
 def test_error_event_roundtrip():
@@ -122,7 +128,7 @@ def test_ally_summary_event_roundtrip():
     raw = serialize(
         AllySummaryEvent(
             topic="Holiday booking",
-            classification="travel",
+            classification=TopicClass.SCIENTIFIC,
             agent_words=120,
             user_words=45,
             message_count=8,
@@ -134,7 +140,7 @@ def test_ally_summary_event_roundtrip():
     assert kind == "ally_summary"
     assert data == {
         "topic": "Holiday booking",
-        "classification": "travel",
+        "classification": TopicClass.SCIENTIFIC.value,
         "agent_words": 120,
         "user_words": 45,
         "message_count": 8,

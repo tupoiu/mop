@@ -2,7 +2,7 @@
 
 A small web app that exposes an agent (e.g. Claude) with a streaming chat UI.
 The server runs on FastAPI, persists conversation history in SQLite, and talks to a model
-through a pluggable **backend**: the Claude Code CLI (tools included) or OpenRouter.
+through a pluggable **backend**: the Claude Code CLI or OpenRouter. Both offer the local tools.
 
 ---
 
@@ -12,7 +12,8 @@ through a pluggable **backend**: the Claude Code CLI (tools included) or OpenRou
 2. [Backends](#backends)
 3. [Access Control / Lock-down](#access-control--lock-down)
 4. [Environment Variables](#environment-variables)
-5. [How to Add a New Tool](#how-to-add-a-new-tool)
+5. [HTML Blocks](#html-blocks)
+6. [How to Add a New Tool](#how-to-add-a-new-tool)
 
 ---
 
@@ -22,7 +23,7 @@ through a pluggable **backend**: the Claude Code CLI (tools included) or OpenRou
 
 | Tool | Minimum version | Install reference |
 |------|----------------|-------------------|
-| Python | 3.11 | <https://www.python.org/downloads/> |
+| Python | 3.13 | <https://www.python.org/downloads/> (the app runs on 3.11, but the uv workspace member `cities-project` needs 3.13 to sync) |
 | Node.js | 18 | <https://nodejs.org/> |
 | uv | latest | `pip install uv` or <https://docs.astral.sh/uv/getting-started/installation/> |
 | Claude Code CLI | latest | `npm install -g @anthropic-ai/claude-code` |
@@ -77,6 +78,7 @@ firewalled when running it directly.
 ### 4. Development helpers
 
 Run `poe --help` to see all available commands.
+`uv run poe check` runs every lint, type, dependency, import-contract, dead-code and test check.
 
 ---
 
@@ -88,7 +90,7 @@ contract, so the frontend is identical either way.
 | Backend | Tools | Session state | Credential |
 |---------|-------|---------------|------------|
 | `claude_code` (default) | Local MCP tools + `WebSearch` | Resumed by the CLI via `sdk_session_id` | `ANTHROPIC_API_KEY` |
-| `openrouter` | **None — text only** | Stateless; the stored transcript is replayed each turn | `OPENROUTER_API_KEY` |
+| `openrouter` | Local MCP tools, as function calls run in-process (no web search) | Stateless; the stored transcript is replayed each turn | `OPENROUTER_API_KEY` |
 
 To run against OpenRouter:
 
@@ -103,8 +105,9 @@ running `openrouter`, and vice versa. The ally summary panel's side-model call g
 the same backend, so `ALLY_SUMMARY_MODEL` defaults per backend
 (`claude-haiku-4-5-20251001` / `anthropic/claude-haiku-4.5`).
 
-Tool support for OpenRouter is a planned follow-up; see
-`specs/pluggable-backends/spec.md`. Backend code lives in `app/backends/`.
+On `openrouter` the tools need a model that supports tool use. A model without it is
+retried without tools and answers in plain text. See `specs/pluggable-backends/spec.md`.
+Backend code lives in `app/backends/`.
 
 ---
 
@@ -150,11 +153,30 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 | `OPENROUTER_MODEL` | No | `anthropic/claude-sonnet-4.5` | OpenRouter model slug. |
 | `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` | OpenRouter API base URL. |
 | `CONVERSATIONS_DB_PATH` | No | `./conversations.db` | Path to the SQLite conversation store. Override to point at a mounted volume in hosted environments. |
+| `MODEL_CHOICES` | No | — | Comma-separated model ids offered by `Set Model for This Chat…` in the palette. Any other id can still be typed. |
+| `ALLY_CHECKINS` | No | `on` | `on` or `off`. The Ally asks one leading question at certain times of day and blocks Send until it is acknowledged. See `specs/ally-checkins/spec.md`. |
+| `BLOCKS_BACKUP_DIR` | No | `./block-backups` | Where every HTML block version is also written as gzip. `scripts/restore_blocks.py` rebuilds the block tables from it. |
+| `MARKED_QUESTIONS` | No | `off` | `on`: at a natural pause in a technical chat, ask one small question the user can answer and have marked. Each question costs one call to the chat's model. See `specs/marked-questions/spec.md`. |
 | `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier, `claude_code` backend only. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
 | `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mop.example.com`. |
 | `BASIC_AUTH_USER` | Caddy only | — | Basic-auth username Caddy checks. |
 | `BASIC_AUTH_HASH` | Caddy only | — | Password hash from `caddy hash-password`. |
 | `APP_PORT` | Caddy only | `8000` | Port Caddy reverse-proxies to. |
+
+---
+
+## HTML Blocks
+
+The agent can build a self-contained HTML page with the `create_html_block` tool. It runs
+inline in the chat inside a sandboxed frame and has a permalink at `/b/{id}`. Every version
+is kept, and also written to `BLOCKS_BACKUP_DIR` as gzip. Design and safety model:
+`specs/html-blocks/spec.md`. Works on both backends.
+
+To see two demo chats with blocks (no model calls):
+
+```bash
+uv run python scripts/seed_demo_blocks.py
+```
 
 ---
 
@@ -183,17 +205,20 @@ TOOLS: list[SdkMcpTool[Any]] = [greet]
 ```
 
 That's all. The next time the server starts, `greet` will appear in the tool list available
-to the Claude agent. (Tools are offered by the `claude_code` backend only; the `openrouter`
-backend is text-only.)
+to the agent on both backends. (`openrouter` sends the tool's JSON Schema as a function
+definition, so give it a Pydantic args model as below.)
 
 **Key points:**
 
-- `@pydantic_tool(name, description, ArgsModel)` wraps your async handler and registers it
-  with the MCP server that the Claude Code CLI connects to.
+- `@pydantic_tool(name, description, ArgsModel)` wraps your async handler. `claude_code`
+  serves it over MCP; `openrouter` calls it in-process (`app/tools/_openai.py`).
 - The `ArgsModel` is a Pydantic `BaseModel` — add fields, validators, and defaults as needed.
 - Return a `ToolResult` containing one or more `TextContent` items.
 - Add the wrapped function to `TOOLS`; the auto-discovery in `app/tools/__init__.py` does
   the rest.
+- A tool that must know which chat called it exports `build_tools(ctx: ToolContext)` instead.
+  It is called once per turn. See `app/tools/html_blocks.py`.
 
-See `app/tools/echo.py` for a trivial example and `app/tools/read_url.py` for a tool that
-makes an outbound HTTP request.
+See `app/tools/echo.py` for a trivial example. `app/tools/read_url.py` makes an outbound HTTP
+request: it is built per turn, offered only while the Web Fetch switch is on, and refuses
+private addresses.
