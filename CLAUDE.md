@@ -15,3 +15,6 @@ For features, we should have a basic spec or execplan for nontrivial features. T
 - Check `specs/` for active specifications
 - Read `PYTHON_DEV_GUIDELINES.md` for Python-specific coding standards.
 
+### Artifacts
+The word "brunty" describes something which puts the brunt of the message first. In terms of e.g. a webpage showing off an important new button, a brunty webpage might have a demo video of the button doing its action, a brief explanation of what the button's for, and then a collapsible section underneath detailing the user flow of the button (with screenshots) and any edge cases.
+Review artifacts should be brunty by default.
