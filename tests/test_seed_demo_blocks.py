@@ -9,7 +9,7 @@ from types import ModuleType
 
 import pytest
 
-from app import blocks, db
+from app import blocks, sqlite_dal
 from app.tools import ToolContext
 from app.tools.html_blocks import build_tools
 
@@ -46,14 +46,14 @@ async def seeded(seed: ModuleType, tmp_path: Path) -> Path:
 
 
 async def _counts(db_path: Path) -> tuple[int, ...]:
-    sessions = await db.list_sessions(db_path)
-    messages = [m for s in sessions for m in await db.list_messages(db_path, s.id)]
+    sessions = await sqlite_dal.list_sessions(db_path)
+    messages = [m for s in sessions for m in await sqlite_dal.list_messages(db_path, s.id)]
     versions = [
         v
-        for b in await blocks.list_blocks(db_path)
-        for v in await blocks.list_versions(db_path, b.id)
+        for b in await sqlite_dal.list_blocks(db_path)
+        for v in await sqlite_dal.list_block_versions(db_path, b.id)
     ]
-    return len(sessions), len(messages), len(await blocks.list_blocks(db_path)), len(versions)
+    return len(sessions), len(messages), len(await sqlite_dal.list_blocks(db_path)), len(versions)
 
 
 async def test_seed_is_idempotent(seed: ModuleType, seeded: Path, tmp_path: Path) -> None:
@@ -68,21 +68,21 @@ async def test_seed_is_idempotent(seed: ModuleType, seeded: Path, tmp_path: Path
 
 
 async def test_blocks_versions_and_star(seed: ModuleType, seeded: Path, tmp_path: Path) -> None:
-    boids = await blocks.get_block(seeded, seed.BOIDS_ID)
-    timer = await blocks.get_block(seeded, seed.TIMER_ID)
+    boids = await sqlite_dal.get_block(seeded, seed.BOIDS_ID)
+    timer = await sqlite_dal.get_block(seeded, seed.TIMER_ID)
     assert boids is not None
     assert timer is not None
     assert (boids.session_id, boids.version, boids.starred) == (seed.CHAT_BOIDS, 2, False)
     assert (timer.session_id, timer.version, timer.starred) == (seed.CHAT_TIMER, 1, True)
     # No grant: the access request in chat 2 is still pending.
-    assert await blocks.granted_block_ids(seeded, seed.CHAT_TIMER) == set()
+    assert await sqlite_dal.granted_block_ids(seeded, seed.CHAT_TIMER) == set()
     for block_id, version in ((seed.BOIDS_ID, 1), (seed.BOIDS_ID, 2), (seed.TIMER_ID, 1)):
         assert (tmp_path / "backups" / block_id / f"v{version}.html.gz").is_file()
 
 
 async def test_rows_match_persisted_shapes(seed: ModuleType, seeded: Path) -> None:
     for chat_id in (seed.CHAT_BOIDS, seed.CHAT_TIMER):
-        rows = await db.list_messages(seeded, chat_id)
+        rows = await sqlite_dal.list_messages(seeded, chat_id)
         assert rows[0].role == "user"
         assert rows[0].kind == "text"
         calls: dict[str, dict[str, object]] = {}
@@ -114,11 +114,11 @@ async def test_results_match_live_tool_output(
     read = {t.name: t for t in build_tools(ctx)}["read_html_block"]
     live = await read.handler({"block_id": seed.BOIDS_ID})
 
-    rows = await db.list_messages(seeded, seed.CHAT_TIMER)
+    rows = await sqlite_dal.list_messages(seeded, seed.CHAT_TIMER)
     stored = [json.loads(r.content_json) for r in rows if r.kind == "tool_result"]
     assert json.loads(stored[-1]["output"]) == json.loads(live["content"][0]["text"])
 
-    boids_rows = await db.list_messages(seeded, seed.CHAT_BOIDS)
+    boids_rows = await sqlite_dal.list_messages(seeded, seed.CHAT_BOIDS)
     results = [json.loads(r.content_json) for r in boids_rows if r.kind == "tool_result"]
     refs = [json.loads(r["output"])["mop_block"] for r in results]
     assert [(r["id"], r["version"], r["url"]) for r in refs] == [
@@ -128,10 +128,10 @@ async def test_results_match_live_tool_output(
 
 
 async def test_stored_html_matches_tool_call_input(seed: ModuleType, seeded: Path) -> None:
-    rows = await db.list_messages(seeded, seed.CHAT_BOIDS)
+    rows = await sqlite_dal.list_messages(seeded, seed.CHAT_BOIDS)
     inputs = [json.loads(r.content_json)["input"] for r in rows if r.kind == "tool_call"]
-    assert await blocks.get_html(seeded, seed.BOIDS_ID, 1) == inputs[0]["html"]
-    assert await blocks.get_html(seeded, seed.BOIDS_ID, 2) == inputs[1]["html"]
+    assert await sqlite_dal.get_block_html(seeded, seed.BOIDS_ID, 1) == inputs[0]["html"]
+    assert await sqlite_dal.get_block_html(seeded, seed.BOIDS_ID, 2) == inputs[1]["html"]
 
 
 def test_demo_html_is_self_contained(seed: ModuleType) -> None:

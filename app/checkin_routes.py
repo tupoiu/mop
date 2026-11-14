@@ -3,10 +3,10 @@
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from typing_extensions import TypedDict
 
-from app import ally, checkins
+from app import ally, checkins, sqlite_dal
 from app.checkins import CheckinKind, Window
 from app.config import Settings
-from app.db import get_session, list_messages
+from app.sqlite_dal import get_session, list_messages
 
 api = APIRouter(prefix="/api")
 
@@ -35,9 +35,9 @@ async def _get_checkin(request: Request, session_id: str) -> CheckinResponse:
     db = settings.conversations_db_path
     late = ally.parse_late_window(settings.ally_late_window)
     metrics = ally.compute_metrics(await list_messages(db, session_id))
-    due = await checkins.next_checkin(
-        db,
-        session_id=session_id,
+    acknowledged = await sqlite_dal.acknowledged_checkins(db, session_id, checkins.day_key())
+    due = checkins.next_checkin(
+        acknowledged,
         late_window=Window(late.start, late.end),
         message_count=metrics.message_count,
     )
@@ -49,5 +49,5 @@ async def _get_checkin(request: Request, session_id: str) -> CheckinResponse:
 @api.post("/sessions/{session_id}/checkin/{kind}/ack", status_code=status.HTTP_204_NO_CONTENT)
 async def _ack_checkin(request: Request, session_id: str, kind: CheckinKind) -> Response:
     settings = await _require_session(request, session_id)
-    await checkins.acknowledge(settings.conversations_db_path, kind, session_id)
+    await sqlite_dal.acknowledge_checkin(settings.conversations_db_path, kind, session_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

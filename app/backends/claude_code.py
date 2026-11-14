@@ -32,7 +32,7 @@ from app.backends.base import (
     WebAccess,
 )
 from app.config import Settings
-from app.db import MessageRow
+from app.sqlite_dal import MessageRow
 from app.system_prompt import read_system_prompt
 from app.tools._context import ToolContext
 

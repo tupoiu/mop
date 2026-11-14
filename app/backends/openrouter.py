@@ -23,7 +23,7 @@ from app.backends.base import (
     WebAccess,
 )
 from app.config import Settings
-from app.db import MessageRow, Role, message_text
+from app.sqlite_dal import MessageRow, Role, message_text
 from app.system_prompt import read_system_prompt
 from app.tools._context import ToolContext
 from app.tools._openai import FunctionToolset, function_toolset, parse_arguments

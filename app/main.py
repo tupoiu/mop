@@ -26,7 +26,8 @@ from app import agent, block_routes, checkin_routes, question_routes, tools
 from app.backends import get_backend
 from app.backends.base import WebAccess
 from app.config import Settings, load_settings
-from app.db import (
+from app.events import serialize
+from app.sqlite_dal import (
     Kind,
     Role,
     SessionRow,
@@ -41,7 +42,6 @@ from app.db import (
     update_session_model,
     update_session_title,
 )
-from app.events import serialize
 
 logger = logging.getLogger(__name__)
 
@@ -181,12 +181,7 @@ async def _get_model(request: Request) -> _ModelOut:
 async def _list_sessions(request: Request) -> dict[str, list[_SessionOut]]:
     db = request.app.state.settings.conversations_db_path
     rows = await list_sessions(db)
-    return {
-        "sessions": [
-            _session_out(r)
-            for r in rows
-        ]
-    }
+    return {"sessions": [_session_out(r) for r in rows]}
 
 
 @_api.patch("/sessions/{session_id}")

@@ -6,14 +6,14 @@ from typing import Any
 import httpx
 import pytest
 
-from app import backends, db
+from app import backends, sqlite_dal
 from app.agent import stream_turn
 from app.ally import AllyAnalysis
 from app.backends.base import AssistantText, Completed, Delta
 from app.backends.openrouter import OpenRouterBackend, build_messages
 from app.config import Settings
-from app.db import MessageRow
 from app.events import TopicClass
+from app.sqlite_dal import MessageRow
 
 
 def _settings(backend: str = "openrouter", **overrides: Any) -> Settings:
@@ -49,7 +49,7 @@ def _stub_analyze(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 async def db_path(tmp_path: Path) -> Path:
     path = tmp_path / "test.db"
-    await db.init_db(path)
+    await sqlite_dal.init_db(path)
     return path
 
 
@@ -186,7 +186,7 @@ async def test_complete_returns_message_content(monkeypatch: pytest.MonkeyPatch)
 async def test_stream_turn_over_openrouter_emits_same_event_contract(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     async def fake_stream(
         self: Any,
@@ -216,7 +216,7 @@ async def test_stream_turn_over_openrouter_emits_same_event_contract(
     ]
     assert events[-1].session_id == "gen-9"  # type: ignore[attr-defined]
 
-    rows = await db.list_messages(db_path, session.id)
+    rows = await sqlite_dal.list_messages(db_path, session.id)
     assert [r.kind for r in rows] == ["text"]
     assert json.loads(rows[0].content_json) == {"text": "Hello"}
 

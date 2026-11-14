@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from app.config import Settings
-from app.db import MessageRow
+from app.sqlite_dal import MessageRow
 from app.tools._context import ToolContext
 
 

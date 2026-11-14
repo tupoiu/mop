@@ -15,11 +15,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from zoneinfo import ZoneInfo
 
-from app import db
+from app import sqlite_dal
 from app.backends import get_backend
 from app.config import Settings
-from app.db import MessageRow
 from app.events import AllyMetricsEvent, AllySummaryEvent, TopicClass
+from app.sqlite_dal import MessageRow
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ _UK_ZONE = ZoneInfo("Europe/London")
 
 _ANALYZE_INSTRUCTION = (
     "Analyse the conversation transcript above. Respond with STRICT JSON only "
-    '(no prose, no markdown fences) of the form '
+    "(no prose, no markdown fences) of the form "
     '{"topic": "<short phrase>", "classification": "<one of: '
     + ", ".join(TopicClass)
     + '>", "breakpoint": <true or false>}. '
@@ -83,7 +83,7 @@ def compute_metrics(messages: list[MessageRow]) -> AllyMetrics:
         if message.kind != "text":
             continue
         message_count += 1
-        word_count = len(db.message_text(message).split())
+        word_count = len(sqlite_dal.message_text(message).split())
         if message.role == "assistant":
             agent_words += word_count
         elif message.role == "user":
@@ -177,7 +177,7 @@ def _build_transcript(messages: list[MessageRow]) -> str:
     recent = text_rows[-_TRANSCRIPT_MESSAGE_CAP:]
     lines: list[str] = []
     for message in recent:
-        text = db.message_text(message).strip()
+        text = sqlite_dal.message_text(message).strip()
         if not text:
             continue
         lines.append(f"{message.role}: {text}")

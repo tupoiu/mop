@@ -5,7 +5,7 @@ from pathlib import Path
 import aiosqlite
 import pytest
 
-from app.db import (
+from app.sqlite_dal import (
     Kind,
     MessageRow,
     Role,

@@ -190,9 +190,10 @@ layers = [
     "block_routes | checkin_routes | question_routes | agent",
     "ally",
     "backends",
-    "tools | db | config",
-    "questions",
-    "events | blocks | checkins | snippet | system_prompt",
+    "tools",
+    "sqlite_dal | config",
+    "blocks | checkins | questions | snippet | system_prompt",
+    "events",
 ]
 # A new module must be given a layer.
 exhaustive = true

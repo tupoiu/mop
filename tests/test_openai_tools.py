@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from claude_agent_sdk import SdkMcpTool, tool
 
-from app.db import create_session, init_db
+from app.sqlite_dal import create_session, init_db
 from app.tools import ToolContext
 from app.tools._openai import FunctionToolset, function_toolset, parse_arguments
 from app.tools.echo import EchoArgs

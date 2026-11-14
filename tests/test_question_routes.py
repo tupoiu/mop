@@ -9,9 +9,9 @@ from typing import Any
 import httpx
 import pytest
 
-from app import questions
-from app.db import create_session
+from app import sqlite_dal
 from app.questions import QuestionDraft
+from app.sqlite_dal import create_session
 
 _MC = QuestionDraft(
     question="Which is a coroutine function?",
@@ -73,7 +73,7 @@ async def client(
 
 async def _question(db_file: Path, draft: QuestionDraft) -> tuple[str, int]:
     session = await create_session(db_file)
-    row = await questions.insert_question(db_file, session_id=session.id, after_ord=3, draft=draft)
+    row = await sqlite_dal.insert_question(db_file, session_id=session.id, after_ord=3, draft=draft)
     return session.id, row.id
 
 
@@ -167,7 +167,7 @@ async def test_blank_answer_is_422(client: httpx.AsyncClient, db_file: Path) -> 
     _, qid = await _question(db_file, _MC)
     resp = await client.post(f"/api/questions/{qid}/answer", json={"answer": "   "})
     assert resp.status_code == 422
-    assert (await questions.get_question(db_file, qid)).answered is False  # type: ignore[union-attr]
+    assert (await sqlite_dal.get_question(db_file, qid)).answered is False  # type: ignore[union-attr]
 
 
 async def test_free_text_is_marked_by_the_side_model(

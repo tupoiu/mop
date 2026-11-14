@@ -11,9 +11,9 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 from typing_extensions import TypedDict
 
-from app import blocks
+from app import blocks, sqlite_dal
 from app.blocks import BlockRow
-from app.db import get_session
+from app.sqlite_dal import get_session
 
 # One header line. The sandbox without allow-same-origin gives the page an opaque origin.
 BLOCK_CSP = (
@@ -101,7 +101,7 @@ def _not_found(what: str) -> HTTPException:
 
 async def _existing_block(request: Request, block_id: str) -> BlockRow:
     db = request.app.state.settings.conversations_db_path
-    block = await blocks.get_block(db, block_id) if blocks.is_block_id(block_id) else None
+    block = await sqlite_dal.get_block(db, block_id) if blocks.is_block_id(block_id) else None
     if block is None:
         raise _not_found("block")
     return block
@@ -117,14 +117,14 @@ api = APIRouter(prefix="/api")
 @api.get("/blocks")
 async def _list_blocks(request: Request) -> dict[str, list[BlockOut]]:
     db = request.app.state.settings.conversations_db_path
-    return {"blocks": [_block_out(b) for b in await blocks.list_blocks(db)]}
+    return {"blocks": [_block_out(b) for b in await sqlite_dal.list_blocks(db)]}
 
 
 @api.get("/blocks/{block_id}")
 async def _get_block(request: Request, block_id: str) -> BlockDetailOut:
     block = await _existing_block(request, block_id)
     db = request.app.state.settings.conversations_db_path
-    versions = await blocks.list_versions(db, block.id)
+    versions = await sqlite_dal.list_block_versions(db, block.id)
     return BlockDetailOut(
         **_block_out(block),
         versions=[
@@ -142,7 +142,7 @@ async def _get_block(request: Request, block_id: str) -> BlockDetailOut:
 async def _star_block(request: Request, block_id: str, body: _StarBody) -> BlockOut:
     await _existing_block(request, block_id)
     db = request.app.state.settings.conversations_db_path
-    block = await blocks.set_starred(db, block_id, body.starred)
+    block = await sqlite_dal.set_block_starred(db, block_id, body.starred)
     if block is None:
         raise _not_found("block")
     return _block_out(block)
@@ -160,20 +160,24 @@ async def _list_grants(request: Request, session_id: str) -> GrantListOut:
     db = request.app.state.settings.conversations_db_path
     if await get_session(db, session_id) is None:
         raise _not_found("session")
-    return GrantListOut(block_ids=sorted(await blocks.granted_block_ids(db, session_id)))
+    return GrantListOut(block_ids=sorted(await sqlite_dal.granted_block_ids(db, session_id)))
 
 
 @api.put("/sessions/{session_id}/grants/{block_id}")
 async def _grant(request: Request, session_id: str, block_id: str) -> GrantOut:
     await _grant_target(request, session_id, block_id)
-    await blocks.grant(request.app.state.settings.conversations_db_path, session_id, block_id)
+    await sqlite_dal.grant_block(
+        request.app.state.settings.conversations_db_path, session_id, block_id
+    )
     return GrantOut(session_id=session_id, block_id=block_id, granted=True)
 
 
 @api.delete("/sessions/{session_id}/grants/{block_id}")
 async def _revoke(request: Request, session_id: str, block_id: str) -> GrantOut:
     await _grant_target(request, session_id, block_id)
-    await blocks.revoke(request.app.state.settings.conversations_db_path, session_id, block_id)
+    await sqlite_dal.revoke_block_grant(
+        request.app.state.settings.conversations_db_path, session_id, block_id
+    )
     return GrantOut(session_id=session_id, block_id=block_id, granted=False)
 
 
@@ -230,8 +234,8 @@ async def _latest_page(request: Request, block_id: str) -> Response:
     if not blocks.is_block_id(block_id):
         return _page_not_found()
     db = request.app.state.settings.conversations_db_path
-    block = await blocks.get_block(db, block_id)
-    html = await blocks.get_html(db, block_id)
+    block = await sqlite_dal.get_block(db, block_id)
+    html = await sqlite_dal.get_block_html(db, block_id)
     if block is None or html is None:
         return _page_not_found()
     if not _is_frame_request(request):
@@ -245,8 +249,8 @@ async def _version_page(request: Request, block_id: str, version: str) -> Respon
     if not blocks.is_block_id(block_id) or not version.isdecimal():
         return _page_not_found()
     db = request.app.state.settings.conversations_db_path
-    block = await blocks.get_block(db, block_id)
-    html = await blocks.get_html(db, block_id, int(version))
+    block = await sqlite_dal.get_block(db, block_id)
+    html = await sqlite_dal.get_block_html(db, block_id, int(version))
     if block is None or html is None:
         return _page_not_found()
     if not _is_frame_request(request):

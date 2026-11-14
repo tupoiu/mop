@@ -17,14 +17,14 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from app import db, questions
+from app import questions, sqlite_dal
 from app.agent import stream_turn
 from app.ally import AllyAnalysis
 from app.backends.base import AssistantText, Completed, Delta, WebAccess
 from app.backends.claude_code import build_options
 from app.config import Settings
-from app.db import SessionRow
 from app.events import ErrorEvent, TextEvent, TopicClass
+from app.sqlite_dal import SessionRow
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +50,7 @@ def _settings(model: str | None = None) -> Settings:
 @pytest.fixture
 async def db_path(tmp_path: Path) -> Path:
     path = tmp_path / "test.db"
-    await db.init_db(path)
+    await sqlite_dal.init_db(path)
     return path
 
 
@@ -167,7 +167,7 @@ def test_build_options_passes_model_when_set() -> None:
 async def test_happy_path_yields_expected_events_and_persists_rows(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session: SessionRow = await db.create_session(db_path, title="t")
+    session: SessionRow = await sqlite_dal.create_session(db_path, title="t")
 
     messages = [
         _assistant(
@@ -199,7 +199,7 @@ async def test_happy_path_yields_expected_events_and_persists_rows(
     assert events[4].text == "all done"  # type: ignore[attr-defined]
     assert events[6].session_id == "sdk-123"  # type: ignore[attr-defined]
 
-    rows = await db.list_messages(db_path, session.id)
+    rows = await sqlite_dal.list_messages(db_path, session.id)
     assert [r.kind for r in rows] == ["text", "tool_call", "tool_result", "text"]
     assert json.loads(rows[0].content_json) == {"text": "thinking..."}
     assert json.loads(rows[1].content_json) == {
@@ -217,7 +217,7 @@ async def test_happy_path_yields_expected_events_and_persists_rows(
 async def test_first_turn_captures_sdk_session_id(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     assert session.sdk_session_id is None
 
     _patch_query(
@@ -226,7 +226,7 @@ async def test_first_turn_captures_sdk_session_id(
     )
     [_ async for _ in stream_turn(_settings(), db_path, session, "hi")]
 
-    refreshed = await db.get_session(db_path, session.id)
+    refreshed = await sqlite_dal.get_session(db_path, session.id)
     assert refreshed is not None
     assert refreshed.sdk_session_id == "sdk-NEW"
 
@@ -234,9 +234,9 @@ async def test_first_turn_captures_sdk_session_id(
 async def test_resume_uses_existing_sdk_session_id(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
-    await db.update_session_sdk_id(db_path, session.id, "sdk-EXISTING")
-    refreshed = await db.get_session(db_path, session.id)
+    session = await sqlite_dal.create_session(db_path, title="t")
+    await sqlite_dal.update_session_sdk_id(db_path, session.id, "sdk-EXISTING")
+    refreshed = await sqlite_dal.get_session(db_path, session.id)
     assert refreshed is not None
 
     capture: list[Any] = []
@@ -253,7 +253,7 @@ async def test_resume_uses_existing_sdk_session_id(
 async def test_error_mid_stream_yields_error_event_and_no_done(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     async def fake_query(*, prompt: str, options: Any = None) -> AsyncIterator[Any]:
         yield _assistant(TextBlock(text="hello"))
@@ -267,7 +267,7 @@ async def test_error_mid_stream_yields_error_event_and_no_done(
     assert kinds == ["AllyMetricsEvent", "TextEvent", "ErrorEvent"]
     assert "kaboom" in events[2].message  # type: ignore[attr-defined]
 
-    rows = await db.list_messages(db_path, session.id)
+    rows = await sqlite_dal.list_messages(db_path, session.id)
     assert [r.kind for r in rows] == ["text", "error"]
     assert json.loads(rows[1].content_json) == {"message": "kaboom"}
 
@@ -275,7 +275,7 @@ async def test_error_mid_stream_yields_error_event_and_no_done(
 async def test_done_event_carries_usage_and_session_id(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     _patch_query(
         monkeypatch,
@@ -294,7 +294,7 @@ async def test_done_event_carries_usage_and_session_id(
 async def test_completed_turn_logs_one_info_line(
     db_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     usage = {"input_tokens": 7, "output_tokens": 3}
     _patch_query(monkeypatch, [_result(session_id="sdk-L", is_error=True, usage=usage)])
 
@@ -314,7 +314,7 @@ async def test_completed_turn_logs_one_info_line(
 async def test_backend_stream_is_closed_when_consumer_stops_early(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     closed: list[bool] = []
 
     class _Backend:
@@ -337,7 +337,7 @@ async def test_backend_stream_is_closed_when_consumer_stops_early(
 
 
 async def _stored(db_path: Path, session_id: str) -> list[tuple[str, dict[str, Any]]]:
-    rows = await db.list_messages(db_path, session_id)
+    rows = await sqlite_dal.list_messages(db_path, session_id)
     return [(row.kind, json.loads(row.content_json)) for row in rows]
 
 
@@ -345,7 +345,7 @@ async def test_stopped_turn_keeps_the_text_that_streamed(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Stop closes the stream mid-block. The text already on screen must survive a reload."""
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     class _Backend:
         async def stream(self, settings: Any, **kwargs: Any) -> AsyncIterator[Any]:
@@ -373,7 +373,7 @@ async def test_stopped_turn_keeps_the_text_that_streamed(
 async def test_error_mid_block_stores_the_partial_text_before_the_error(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     class _Backend:
         async def stream(self, settings: Any, **kwargs: Any) -> AsyncIterator[Any]:
@@ -394,7 +394,7 @@ async def test_error_mid_block_stores_the_partial_text_before_the_error(
 async def test_completed_turn_stores_no_partial_row(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     class _Backend:
         async def stream(self, settings: Any, **kwargs: Any) -> AsyncIterator[Any]:
@@ -412,9 +412,9 @@ async def test_completed_turn_stores_no_partial_row(
 async def test_subsequent_turn_touches_session_without_overwriting_sdk_id(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
-    await db.update_session_sdk_id(db_path, session.id, "sdk-FIXED")
-    refreshed = await db.get_session(db_path, session.id)
+    session = await sqlite_dal.create_session(db_path, title="t")
+    await sqlite_dal.update_session_sdk_id(db_path, session.id, "sdk-FIXED")
+    refreshed = await sqlite_dal.get_session(db_path, session.id)
     assert refreshed is not None
 
     _patch_query(
@@ -423,7 +423,7 @@ async def test_subsequent_turn_touches_session_without_overwriting_sdk_id(
     )
     [_ async for _ in stream_turn(_settings(), db_path, refreshed, "hi")]
 
-    again = await db.get_session(db_path, session.id)
+    again = await sqlite_dal.get_session(db_path, session.id)
     assert again is not None
     assert again.sdk_session_id == "sdk-FIXED"
     assert again.updated_at >= refreshed.updated_at
@@ -433,7 +433,7 @@ async def test_subsequent_turn_touches_session_without_overwriting_sdk_id(
 
 
 async def _persist_user_text(db_path: Path, session_id: str, text: str) -> None:
-    await db.append_message(
+    await sqlite_dal.append_message(
         db_path,
         session_id=session_id,
         role="user",
@@ -445,7 +445,7 @@ async def _persist_user_text(db_path: Path, session_id: str, text: str) -> None:
 async def test_first_event_is_metrics_reflecting_sent_user_message(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     # Caller (main.py) persists the user message before stream_turn runs.
     await _persist_user_text(db_path, session.id, "one two three")
 
@@ -467,7 +467,7 @@ async def test_first_event_is_metrics_reflecting_sent_user_message(
 async def test_summary_event_precedes_done_and_carries_analysis_and_refreshed_metrics(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     await _persist_user_text(db_path, session.id, "hello there")
 
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
@@ -495,7 +495,7 @@ async def test_summary_event_precedes_done_and_carries_analysis_and_refreshed_me
 async def test_text_events_precede_summary_event_non_blocking(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     _patch_query(
         monkeypatch,
@@ -512,7 +512,7 @@ async def test_text_events_precede_summary_event_non_blocking(
 async def test_summary_warning_true_when_in_window_and_scientific(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
         return AllyAnalysis(topic="protein folding", classification=TopicClass.SCIENTIFIC)
@@ -534,7 +534,7 @@ async def test_summary_warning_true_when_in_window_and_scientific(
 async def test_summary_warning_false_when_outside_window(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     async def fake_analyze(settings: Any, messages: Any) -> AllyAnalysis:
         return AllyAnalysis(topic="protein folding", classification=TopicClass.SCIENTIFIC)
@@ -556,7 +556,7 @@ async def test_summary_warning_false_when_outside_window(
 async def test_analysis_timeout_falls_back_to_placeholder(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
 
     async def slow_analyze(settings: Any, messages: Any) -> AllyAnalysis:
         await asyncio.sleep(10)
@@ -628,7 +628,7 @@ async def _turn(db_path: Path, session: SessionRow, settings: Settings) -> Any:
 async def test_turn_starts_a_question_when_on_and_gate_breakpoint_pace_pass(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     _patch_analysis(monkeypatch, TopicClass.SCIENTIFIC, breakpoint=True)
     calls = _patch_ask_fork(monkeypatch)
     _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
@@ -639,9 +639,9 @@ async def test_turn_starts_a_question_when_on_and_gate_breakpoint_pace_pass(
     assert len(calls) == 1
     assert calls[0]["prompt"] == questions.QUESTION_PROMPT
     assert calls[0]["resume_id"] == "sdk-Q"
-    rows = await db.list_messages(db_path, session.id)
+    rows = await sqlite_dal.list_messages(db_path, session.id)
     assert [r.ord for r in calls[0]["history"]] == [r.ord for r in rows]
-    [stored] = await questions.list_questions(db_path, session.id)
+    [stored] = await sqlite_dal.list_questions(db_path, session.id)
     assert stored.after_ord == rows[-1].ord
     assert stored.question == "Q?"
 
@@ -649,7 +649,7 @@ async def test_turn_starts_a_question_when_on_and_gate_breakpoint_pace_pass(
 async def test_turn_makes_no_extra_call_when_off(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     _patch_analysis(monkeypatch, TopicClass.SCIENTIFIC, breakpoint=True)
     calls = _patch_ask_fork(monkeypatch)
     _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
@@ -658,7 +658,7 @@ async def test_turn_makes_no_extra_call_when_off(
 
     assert done.question_pending is False
     assert calls == []
-    assert await questions.list_questions(db_path, session.id) == []
+    assert await sqlite_dal.list_questions(db_path, session.id) == []
 
 
 @pytest.mark.parametrize(
@@ -668,7 +668,7 @@ async def test_turn_makes_no_extra_call_when_off(
 async def test_turn_skips_the_question_without_gate_and_breakpoint(
     db_path: Path, monkeypatch: pytest.MonkeyPatch, classification: TopicClass, breakpoint: bool
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     _patch_analysis(monkeypatch, classification, breakpoint)
     calls = _patch_ask_fork(monkeypatch)
     _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
@@ -682,7 +682,7 @@ async def test_turn_skips_the_question_without_gate_and_breakpoint(
 async def test_turn_skips_the_question_when_one_is_unanswered(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     _patch_analysis(monkeypatch, TopicClass.PROGRAMMING_ADJACENT, breakpoint=True)
     calls = _patch_ask_fork(monkeypatch)
     _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
@@ -698,7 +698,7 @@ async def test_turn_skips_the_question_when_one_is_unanswered(
 async def test_a_failing_pace_check_does_not_break_the_turn(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = await db.create_session(db_path, title="t")
+    session = await sqlite_dal.create_session(db_path, title="t")
     _patch_analysis(monkeypatch, TopicClass.SCIENTIFIC, breakpoint=True)
     calls = _patch_ask_fork(monkeypatch)
     _patch_query(monkeypatch, [_assistant(TextBlock(text="ok")), _result(session_id="sdk-Q")])
@@ -706,7 +706,7 @@ async def test_a_failing_pace_check_does_not_break_the_turn(
     async def broken(path: Any, session_id: Any) -> bool:
         raise RuntimeError("db gone")
 
-    monkeypatch.setattr("app.questions.may_ask", broken)
+    monkeypatch.setattr("app.sqlite_dal.question_pace_state", broken)
 
     done = await _turn(db_path, session, _question_settings(on=True))
 

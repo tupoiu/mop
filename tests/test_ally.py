@@ -25,8 +25,8 @@ from app.ally import (
     summary_event,
 )
 from app.config import Settings
-from app.db import MessageRow
 from app.events import AllyMetricsEvent, AllySummaryEvent, TopicClass
+from app.sqlite_dal import MessageRow
 
 
 def _msg(role: str, kind: str, text: str | None = None, ord_: int = 0) -> MessageRow:
@@ -278,9 +278,7 @@ async def test_analyze_json_wrapped_in_prose(monkeypatch: pytest.MonkeyPatch) ->
         ],
     )
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(
-        topic="Recursion", classification=TopicClass.PROGRAMMING_ADJACENT
-    )
+    assert result == AllyAnalysis(topic="Recursion", classification=TopicClass.PROGRAMMING_ADJACENT)
 
 
 async def test_analyze_uses_summary_model_and_caps_transcript(
@@ -333,9 +331,7 @@ async def test_analyze_missing_topic_uses_placeholder(monkeypatch: pytest.Monkey
         [_assistant(TextBlock(text=_reply(classification=TopicClass.PHILOSOPHICAL)))],
     )
     result = await analyze(_settings(), [_msg("user", "text", "hi", 1)])
-    assert result == AllyAnalysis(
-        topic=TOPIC_PLACEHOLDER, classification=TopicClass.PHILOSOPHICAL
-    )
+    assert result == AllyAnalysis(topic=TOPIC_PLACEHOLDER, classification=TopicClass.PHILOSOPHICAL)
 
 
 async def test_analyze_query_raises_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:

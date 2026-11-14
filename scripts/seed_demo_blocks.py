@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from app import blocks
-from app.db import init_db
+from app.sqlite_dal import init_db
 from app.tools.html_blocks import (
     NOT_VISIBLE_MESSAGE,
     BlockCreated,

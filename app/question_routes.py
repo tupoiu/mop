@@ -7,11 +7,11 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
-from app import questions
+from app import questions, sqlite_dal
 from app.backends import get_backend
 from app.config import Settings
-from app.db import get_session
 from app.questions import QuestionRow, Verdict
+from app.sqlite_dal import get_session
 
 _ANSWER_MAX_CHARS = 2000
 
@@ -65,7 +65,7 @@ async def _list_questions(request: Request, session_id: str) -> QuestionListOut:
     db = request.app.state.settings.conversations_db_path
     if await get_session(db, session_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
-    rows = await questions.list_questions(db, session_id)
+    rows = await sqlite_dal.list_questions(db, session_id)
     return QuestionListOut(questions=[question_out(q) for q in rows])
 
 
@@ -73,7 +73,7 @@ async def _list_questions(request: Request, session_id: str) -> QuestionListOut:
 async def _answer(request: Request, question_id: int, body: _AnswerBody) -> QuestionOut:
     settings: Settings = request.app.state.settings
     db = settings.conversations_db_path
-    question = await questions.get_question(db, question_id)
+    question = await sqlite_dal.get_question(db, question_id)
     if question is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="question not found")
     if question.answered:
@@ -90,7 +90,7 @@ async def _answer(request: Request, question_id: int, body: _AnswerBody) -> Ques
         return await backend.complete(settings, prompt=prompt, model=settings.ally_summary_model)
 
     marking = await questions.mark(complete, question, user_answer)
-    stored = await questions.record_answer(db, question_id, user_answer, marking)
+    stored = await sqlite_dal.record_question_answer(db, question_id, user_answer, marking)
     if stored is None:
         # Another answer won the race while this one was being marked.
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="already answered")

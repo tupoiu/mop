@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app import blocks, db
+from app import blocks, sqlite_dal
 from app.agent import stream_turn
 from app.ally import AllyAnalysis
 from app.backends.base import AssistantText, BackendEvent, Completed, Delta, ToolCall, ToolResult
@@ -18,8 +18,8 @@ from app.backends.openrouter import (
     OpenRouterBackend,
     build_messages,
 )
-from app.db import MessageRow, create_session, init_db
 from app.events import TopicClass
+from app.sqlite_dal import MessageRow, create_session, init_db
 from app.tools import ToolContext
 from app.tools._openai import FunctionToolset
 from tests.test_backends import _mock_transport, _msg, _settings, _sse
@@ -351,10 +351,10 @@ async def test_a_block_created_through_the_loop(
         "title": "Clock",
         "url": blocks.version_url(ref["id"], 1),
     }
-    stored = await blocks.get_block(ctx.db_path, ref["id"])
+    stored = await sqlite_dal.get_block(ctx.db_path, ref["id"])
     assert stored is not None
     assert stored.session_id == ctx.session_id
-    assert await blocks.get_html(ctx.db_path, ref["id"]) == "<h1>Tick</h1>"
+    assert await sqlite_dal.get_block_html(ctx.db_path, ref["id"]) == "<h1>Tick</h1>"
 
 
 async def test_history_with_tool_rows_is_replayed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -608,7 +608,7 @@ async def test_stream_turn_persists_tool_rows_like_claude_code(
     db_path = tmp_path / "turn.db"
     await init_db(db_path)
     session = await create_session(db_path, title="t")
-    await db.append_message(
+    await sqlite_dal.append_message(
         db_path,
         session_id=session.id,
         role="user",
@@ -627,7 +627,7 @@ async def test_stream_turn_persists_tool_rows_like_claude_code(
         "AllySummaryEvent",
         "DoneEvent",
     ]
-    rows = await db.list_messages(db_path, session.id)
+    rows = await sqlite_dal.list_messages(db_path, session.id)
     assert [(r.role, r.kind) for r in rows] == [
         ("user", "text"),
         ("assistant", "tool_call"),

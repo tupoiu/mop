@@ -8,8 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app import blocks
-from app.db import create_session
+from app import sqlite_dal
+from app.sqlite_dal import create_session
 
 # Copied from the spec, joined into one header line.
 SPEC_CSP = (
@@ -70,10 +70,10 @@ async def session_id(client: httpx.AsyncClient, db_file: Path) -> str:
 
 @pytest.fixture
 async def block_id(client: httpx.AsyncClient, db_file: Path, session_id: str) -> str:
-    block = await blocks.create_block(
+    block = await sqlite_dal.create_block(
         db_file, session_id=session_id, title="Demo", html="<p>one</p>"
     )
-    await blocks.add_version(db_file, block.id, html="<p>two</p>")
+    await sqlite_dal.add_block_version(db_file, block.id, html="<p>two</p>")
     return block.id
 
 
@@ -136,7 +136,7 @@ async def test_a_tab_gets_the_viewer_not_the_block_html(
 async def test_viewer_escapes_the_block_title(
     client: httpx.AsyncClient, db_file: Path, session_id: str
 ) -> None:
-    block = await blocks.create_block(
+    block = await sqlite_dal.create_block(
         db_file, session_id=session_id, title='"><script>x</script>', html="<p>one</p>"
     )
     resp = await client.get(f"/b/{block.id}", headers=AS_TAB)
@@ -191,7 +191,7 @@ async def test_other_routes_keep_frame_deny(client: httpx.AsyncClient, block_id:
 
 
 async def test_list_blocks(client: httpx.AsyncClient, db_file: Path, block_id: str) -> None:
-    newer = await blocks.create_block(db_file, session_id=None, title="Newer", html="x")
+    newer = await sqlite_dal.create_block(db_file, session_id=None, title="Newer", html="x")
     resp = await client.get("/api/blocks")
     assert resp.status_code == 200
     rows = resp.json()["blocks"]
@@ -258,13 +258,13 @@ async def test_grant_and_revoke(client: httpx.AsyncClient, db_file: Path, block_
         resp = await client.put(url)
         assert resp.status_code == 200
         assert resp.json() == {"session_id": other, "block_id": block_id, "granted": True}
-    assert await blocks.granted_block_ids(db_file, other) == {block_id}
+    assert await sqlite_dal.granted_block_ids(db_file, other) == {block_id}
 
     for _ in range(2):
         resp = await client.delete(url)
         assert resp.status_code == 200
         assert resp.json() == {"session_id": other, "block_id": block_id, "granted": False}
-    assert await blocks.granted_block_ids(db_file, other) == set()
+    assert await sqlite_dal.granted_block_ids(db_file, other) == set()
 
 
 async def test_list_grants(client: httpx.AsyncClient, db_file: Path, block_id: str) -> None:

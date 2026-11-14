@@ -3,11 +3,12 @@
 import asyncio
 import json
 import logging
+from functools import partial
 from pathlib import Path
 
 import pytest
 
-from app import db, questions
+from app import questions, sqlite_dal
 from app.events import TopicClass
 from app.questions import Marking, PaceState, QuestionDraft, Verdict
 
@@ -28,12 +29,12 @@ _FREE = QuestionDraft(
 @pytest.fixture
 async def db_path(tmp_path: Path) -> Path:
     path = tmp_path / "test.db"
-    await db.init_db(path)
+    await sqlite_dal.init_db(path)
     return path
 
 
 async def _add(db_path: Path, session_id: str, role: str, text: str) -> int:
-    row = await db.append_message(
+    row = await sqlite_dal.append_message(
         db_path,
         session_id=session_id,
         role=role,  # type: ignore[arg-type]
@@ -78,61 +79,65 @@ def test_pace_allows(pace: PaceState, expected: bool) -> None:
 
 
 async def test_insert_list_and_get_round_trip(db_path: Path) -> None:
-    session = await db.create_session(db_path)
-    mc = await questions.insert_question(db_path, session_id=session.id, after_ord=4, draft=_MC)
-    free = await questions.insert_question(db_path, session_id=session.id, after_ord=9, draft=_FREE)
+    session = await sqlite_dal.create_session(db_path)
+    mc = await sqlite_dal.insert_question(db_path, session_id=session.id, after_ord=4, draft=_MC)
+    free = await sqlite_dal.insert_question(
+        db_path, session_id=session.id, after_ord=9, draft=_FREE
+    )
 
     assert mc.options == _MC.options
     assert free.options is None
     assert not mc.answered
-    listed = await questions.list_questions(db_path, session.id)
+    listed = await sqlite_dal.list_questions(db_path, session.id)
     assert [q.id for q in listed] == [mc.id, free.id]
-    assert await questions.get_question(db_path, mc.id) == mc
-    assert await questions.get_question(db_path, 999) is None
+    assert await sqlite_dal.get_question(db_path, mc.id) == mc
+    assert await sqlite_dal.get_question(db_path, 999) is None
 
 
 async def test_record_answer_once(db_path: Path) -> None:
-    session = await db.create_session(db_path)
-    q = await questions.insert_question(db_path, session_id=session.id, after_ord=1, draft=_FREE)
+    session = await sqlite_dal.create_session(db_path)
+    q = await sqlite_dal.insert_question(db_path, session_id=session.id, after_ord=1, draft=_FREE)
 
     marking = Marking(verdict=Verdict.PARTLY, feedback="Nearly.")
-    stored = await questions.record_answer(db_path, q.id, "a new id", marking)
+    stored = await sqlite_dal.record_question_answer(db_path, q.id, "a new id", marking)
     assert stored is not None
     assert stored.answered
     assert (stored.user_answer, stored.verdict) == ("a new id", "partly")
     assert stored.feedback == "Nearly."
     assert stored.answered_at is not None
 
-    again = await questions.record_answer(db_path, q.id, "other", Marking(Verdict.CORRECT, None))
+    again = await sqlite_dal.record_question_answer(
+        db_path, q.id, "other", Marking(Verdict.CORRECT, None)
+    )
     assert again is None
-    current = await questions.get_question(db_path, q.id)
+    current = await sqlite_dal.get_question(db_path, q.id)
     assert current is not None
     assert current.user_answer == "a new id"
 
 
 async def test_questions_go_with_their_chat(db_path: Path) -> None:
-    session = await db.create_session(db_path)
-    await questions.insert_question(db_path, session_id=session.id, after_ord=1, draft=_MC)
-    async with db._connect(db_path) as conn:
+    session = await sqlite_dal.create_session(db_path)
+    await sqlite_dal.insert_question(db_path, session_id=session.id, after_ord=1, draft=_MC)
+    async with sqlite_dal._connect(db_path) as conn:
         await conn.execute("DELETE FROM sessions WHERE id = ?", (session.id,))
         await conn.commit()
-    assert await questions.list_questions(db_path, session.id) == []
+    assert await sqlite_dal.list_questions(db_path, session.id) == []
 
 
 async def test_pace_state_counts_assistant_text_after_the_last_question(db_path: Path) -> None:
-    session = await db.create_session(db_path)
-    assert await questions.pace_state(db_path, session.id) == PaceState(False, None)
+    session = await sqlite_dal.create_session(db_path)
+    assert await sqlite_dal.question_pace_state(db_path, session.id) == PaceState(False, None)
 
     await _add(db_path, session.id, "user", "q")
     after = await _add(db_path, session.id, "assistant", "a")
-    q = await questions.insert_question(db_path, session_id=session.id, after_ord=after, draft=_MC)
-    assert await questions.pace_state(db_path, session.id) == PaceState(True, 0)
+    q = await sqlite_dal.insert_question(db_path, session_id=session.id, after_ord=after, draft=_MC)
+    assert await sqlite_dal.question_pace_state(db_path, session.id) == PaceState(True, 0)
 
-    await questions.record_answer(db_path, q.id, "x", Marking(Verdict.WRONG, None))
+    await sqlite_dal.record_question_answer(db_path, q.id, "x", Marking(Verdict.WRONG, None))
     await _add(db_path, session.id, "user", "more")
     await _add(db_path, session.id, "assistant", "one")
     await _add(db_path, session.id, "assistant", "two")
-    assert await questions.pace_state(db_path, session.id) == PaceState(False, 2)
+    assert await sqlite_dal.question_pace_state(db_path, session.id) == PaceState(False, 2)
 
 
 # ----- parsing the model's question -----
@@ -181,8 +186,12 @@ def test_parse_rejects(text: str) -> None:
 # ----- writing -----
 
 
+def _store(db_path: Path, session_id: str, after_ord: int) -> questions.StoreDraft:
+    return partial(sqlite_dal.insert_question, db_path, session_id=session_id, after_ord=after_ord)
+
+
 async def test_write_question_stores_the_draft(db_path: Path) -> None:
-    session = await db.create_session(db_path)
+    session = await sqlite_dal.create_session(db_path)
     prompts: list[str] = []
 
     async def ask(prompt: str) -> str:
@@ -196,7 +205,7 @@ async def test_write_question_stores_the_draft(db_path: Path) -> None:
             }
         )
 
-    row = await questions.write_question(ask, db_path, session_id=session.id, after_ord=7)
+    row = await questions.write_question(ask, _store(db_path, session.id, 7), session_id=session.id)
 
     assert prompts == [questions.QUESTION_PROMPT]
     assert row is not None
@@ -207,29 +216,33 @@ async def test_write_question_stores_the_draft(db_path: Path) -> None:
 async def test_write_question_stores_nothing_for_no_question(
     db_path: Path, reply: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    session = await db.create_session(db_path)
+    session = await sqlite_dal.create_session(db_path)
 
     async def ask(prompt: str) -> str:
         return reply
 
     with caplog.at_level(logging.INFO, logger="app.questions"):
-        row = await questions.write_question(ask, db_path, session_id=session.id, after_ord=1)
+        row = await questions.write_question(
+            ask, _store(db_path, session.id, 1), session_id=session.id
+        )
 
     assert row is None
-    assert await questions.list_questions(db_path, session.id) == []
+    assert await sqlite_dal.list_questions(db_path, session.id) == []
     assert len(caplog.records) == 1
 
 
 async def test_write_question_survives_a_failed_call(
     db_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    session = await db.create_session(db_path)
+    session = await sqlite_dal.create_session(db_path)
 
     async def ask(prompt: str) -> str:
         raise RuntimeError("provider down")
 
     with caplog.at_level(logging.INFO, logger="app.questions"):
-        row = await questions.write_question(ask, db_path, session_id=session.id, after_ord=1)
+        row = await questions.write_question(
+            ask, _store(db_path, session.id, 1), session_id=session.id
+        )
 
     assert row is None
     assert [r.levelno for r in caplog.records] == [logging.WARNING]
@@ -239,28 +252,31 @@ async def test_write_question_survives_a_failed_call(
 async def test_start_writing_runs_in_the_background_and_blocks_a_second_start(
     db_path: Path,
 ) -> None:
-    session = await db.create_session(db_path)
+    session = await sqlite_dal.create_session(db_path)
     release = asyncio.Event()
 
     async def ask(prompt: str) -> str:
         await release.wait()
         return '{"question": null}'
 
-    assert await questions.may_ask(db_path, session.id)
-    questions.start_writing(ask, db_path, session_id=session.id, after_ord=1)
-    assert not await questions.may_ask(db_path, session.id)
+    fresh = PaceState(has_unanswered=False, replies_since_last=None)
+    assert questions.may_ask(session.id, fresh)
+    questions.start_writing(ask, _store(db_path, session.id, 1), session_id=session.id)
+    assert not questions.may_ask(session.id, fresh)
 
     release.set()
     await asyncio.gather(*questions._tasks)
-    assert await questions.may_ask(db_path, session.id)
+    assert questions.may_ask(session.id, fresh)
 
 
 # ----- marking -----
 
 
 async def _stored(db_path: Path, draft: QuestionDraft) -> questions.QuestionRow:
-    session = await db.create_session(db_path)
-    return await questions.insert_question(db_path, session_id=session.id, after_ord=1, draft=draft)
+    session = await sqlite_dal.create_session(db_path)
+    return await sqlite_dal.insert_question(
+        db_path, session_id=session.id, after_ord=1, draft=draft
+    )
 
 
 async def _no_model(prompt: str) -> str:

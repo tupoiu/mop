@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app import db
+from app import sqlite_dal
 from app.agent import stream_turn
 from app.backends import ClaudeCodeBackend, OpenRouterBackend
 from app.backends.base import Completed
@@ -39,29 +39,31 @@ async def test_old_database_gains_the_column_and_keeps_its_rows(tmp_path: Path) 
     conn.executescript(_OLD_SESSIONS)
     conn.close()
 
-    await db.init_db(path)
+    await sqlite_dal.init_db(path)
     # A second start must not try to add the column again.
-    await db.init_db(path)
+    await sqlite_dal.init_db(path)
 
-    old = await db.get_session(path, "old")
+    old = await sqlite_dal.get_session(path, "old")
     assert old is not None
     assert (old.title, old.sdk_session_id, old.model) == ("From before", "sdk-1", None)
 
 
 async def test_model_round_trip_and_reset(tmp_path: Path) -> None:
     path = tmp_path / "t.db"
-    await db.init_db(path)
-    session = await db.create_session(path)
+    await sqlite_dal.init_db(path)
+    session = await sqlite_dal.create_session(path)
     assert session.model is None
 
-    await db.update_session_model(path, session.id, "deepseek/deepseek-v4.1-flash")
-    stored = await db.get_session(path, session.id)
+    await sqlite_dal.update_session_model(path, session.id, "deepseek/deepseek-v4.1-flash")
+    stored = await sqlite_dal.get_session(path, session.id)
     assert stored is not None
     assert stored.model == "deepseek/deepseek-v4.1-flash"
-    assert [s.model for s in await db.list_sessions(path)] == ["deepseek/deepseek-v4.1-flash"]
+    assert [s.model for s in await sqlite_dal.list_sessions(path)] == [
+        "deepseek/deepseek-v4.1-flash"
+    ]
 
-    await db.update_session_model(path, session.id, None)
-    cleared = await db.get_session(path, session.id)
+    await sqlite_dal.update_session_model(path, session.id, None)
+    cleared = await sqlite_dal.get_session(path, session.id)
     assert cleared is not None
     assert cleared.model is None
 
@@ -90,11 +92,11 @@ async def test_turn_runs_on_the_chats_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "t.db"
-    await db.init_db(path)
-    plain = await db.create_session(path)
-    chosen = await db.create_session(path)
-    await db.update_session_model(path, chosen.id, "x/strong-model")
-    chosen_row = await db.get_session(path, chosen.id)
+    await sqlite_dal.init_db(path)
+    plain = await sqlite_dal.create_session(path)
+    chosen = await sqlite_dal.create_session(path)
+    await sqlite_dal.update_session_model(path, chosen.id, "x/strong-model")
+    chosen_row = await sqlite_dal.get_session(path, chosen.id)
     assert chosen_row is not None
 
     used: list[str] = []

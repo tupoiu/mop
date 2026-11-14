@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from app import blocks
-from app.db import init_db
+from app.sqlite_dal import init_db
 
 logger = logging.getLogger("restore_blocks")
 

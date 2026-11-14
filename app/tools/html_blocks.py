@@ -13,7 +13,7 @@ from claude_agent_sdk import SdkMcpTool
 from claude_agent_sdk import tool as sdk_tool
 from pydantic import BaseModel, Field, ValidationError
 
-from app import blocks
+from app import blocks, sqlite_dal
 from app.blocks import BlockLimitError, BlockRow
 from app.tools._context import ToolContext
 
@@ -169,7 +169,7 @@ def build_tools(ctx: ToolContext) -> list[SdkMcpTool[Any]]:
         )
 
     async def create(args: CreateArgs) -> dict[str, Any]:
-        block = await blocks.create_block(
+        block = await sqlite_dal.create_block(
             ctx.db_path, session_id=ctx.session_id, title=args.title, html=args.html
         )
         await backup(block, args.html)
@@ -180,23 +180,25 @@ def build_tools(ctx: ToolContext) -> list[SdkMcpTool[Any]]:
         blocks.check_html(args.html)
         if args.title is not None:
             blocks.check_title(args.title)
-        block = await blocks.get_block(ctx.db_path, block_id)
+        block = await sqlite_dal.get_block(ctx.db_path, block_id)
         if block is None:
             return _error(f"no block with id {block_id}")
-        if not await blocks.block_visible_to(ctx.db_path, ctx.session_id, block):
+        if not await sqlite_dal.block_visible_to(ctx.db_path, ctx.session_id, block):
             return _error(
                 f"block {block_id} is not visible to this chat; "
                 "call read_html_block to ask the user for access"
             )
-        updated = await blocks.add_version(ctx.db_path, block_id, html=args.html, title=args.title)
+        updated = await sqlite_dal.add_block_version(
+            ctx.db_path, block_id, html=args.html, title=args.title
+        )
         if updated is None:
             return _error(f"no block with id {block_id}")
         await backup(updated, args.html)
         return _result(_block_created(updated))
 
     async def list_blocks(_args: ListArgs) -> dict[str, Any]:
-        rows = await blocks.list_blocks(ctx.db_path)
-        granted = await blocks.granted_block_ids(ctx.db_path, ctx.session_id)
+        rows = await sqlite_dal.list_blocks(ctx.db_path)
+        granted = await sqlite_dal.granted_block_ids(ctx.db_path, ctx.session_id)
         recent = {b.id for b in rows[: blocks.RECENT_BLOCKS_LIMIT]}
         items: list[BlockListItem] = []
         for b in rows:
@@ -219,17 +221,17 @@ def build_tools(ctx: ToolContext) -> list[SdkMcpTool[Any]]:
 
     async def read(args: ReadArgs) -> dict[str, Any]:
         block_id = blocks.check_block_id(args.block_id)
-        block = await blocks.get_block(ctx.db_path, block_id)
+        block = await sqlite_dal.get_block(ctx.db_path, block_id)
         if block is None:
             return _error(f"no block with id {block_id}")
-        if not await blocks.block_visible_to(ctx.db_path, ctx.session_id, block):
+        if not await sqlite_dal.block_visible_to(ctx.db_path, ctx.session_id, block):
             return _result(
                 BlockRequest(
                     mop_block_request=BlockRequestRef(id=block.id, title=block.title),
                     message=NOT_VISIBLE_MESSAGE,
                 )
             )
-        html = await blocks.get_html(ctx.db_path, block_id)
+        html = await sqlite_dal.get_block_html(ctx.db_path, block_id)
         if html is None:
             return _error(f"block {block_id} has no versions")
         return _result(BlockRead(id=block.id, title=block.title, version=block.version, html=html))

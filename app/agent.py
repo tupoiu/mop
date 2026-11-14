@@ -2,10 +2,11 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncGenerator
+from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict
 
-from app import ally, backends, db, questions
+from app import ally, backends, questions, sqlite_dal
 from app.backends.base import (
     DEFAULT_WEB,
     AssistantText,
@@ -16,7 +17,6 @@ from app.backends.base import (
     WebAccess,
 )
 from app.config import Settings
-from app.db import MessageRow, SessionRow
 from app.events import (
     DoneEvent,
     ErrorEvent,
@@ -25,6 +25,7 @@ from app.events import (
     ToolCallEvent,
     ToolResultEvent,
 )
+from app.sqlite_dal import MessageRow, SessionRow
 from app.tools._context import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,8 @@ async def _start_question(
     if not (questions.gate(analysis.classification) and analysis.breakpoint):
         return False
     try:
-        if not await questions.may_ask(db_path, session_id):
+        pace = await sqlite_dal.question_pace_state(db_path, session_id)
+        if not questions.may_ask(session_id, pace):
             return False
         backend = backends.get_backend(settings)
 
@@ -70,7 +72,10 @@ async def _start_question(
                 settings, prompt=prompt, history=messages, resume_id=completed.session_id
             )
 
-        questions.start_writing(ask, db_path, session_id=session_id, after_ord=messages[-1].ord)
+        store = partial(
+            sqlite_dal.insert_question, db_path, session_id=session_id, after_ord=messages[-1].ord
+        )
+        questions.start_writing(ask, store, session_id=session_id)
     except Exception:
         logger.warning("marked question not started session=%s", session_id, exc_info=True)
         return False
@@ -99,7 +104,7 @@ async def stream_turn(
         text = "".join(unsaved)
         unsaved.clear()
         if text.strip():
-            await db.append_message(
+            await sqlite_dal.append_message(
                 db_path,
                 session_id=session.id,
                 role="assistant",
@@ -109,7 +114,7 @@ async def stream_turn(
 
     # Emit metrics first so the panel reflects the just-sent user message
     # (already persisted by the caller) before the assistant reply completes.
-    messages = await db.list_messages(db_path, session.id)
+    messages = await sqlite_dal.list_messages(db_path, session.id)
     yield ally.metrics_event(messages)
 
     # Launch the side-model analysis concurrently so streamed text is never
@@ -140,7 +145,7 @@ async def stream_turn(
                 yield TextEvent(text=event.text, message_ord=0)
             elif isinstance(event, AssistantText):
                 unsaved.clear()
-                row = await db.append_message(
+                row = await sqlite_dal.append_message(
                     db_path,
                     session_id=session.id,
                     role="assistant",
@@ -156,7 +161,7 @@ async def stream_turn(
                     "name": event.name,
                     "input": event.input,
                 }
-                row = await db.append_message(
+                row = await sqlite_dal.append_message(
                     db_path,
                     session_id=session.id,
                     role="assistant",
@@ -175,7 +180,7 @@ async def stream_turn(
                     "output": event.output,
                     "is_error": event.is_error,
                 }
-                row = await db.append_message(
+                row = await sqlite_dal.append_message(
                     db_path,
                     session_id=session.id,
                     role="user",
@@ -197,24 +202,22 @@ async def stream_turn(
                     event.usage,
                 )
                 if not sdk_session_id_persisted:
-                    await db.update_session_sdk_id(db_path, session.id, event.session_id)
+                    await sqlite_dal.update_session_sdk_id(db_path, session.id, event.session_id)
                     sdk_session_id_persisted = True
                 else:
-                    await db.touch_session(db_path, session.id)
+                    await sqlite_dal.touch_session(db_path, session.id)
                 try:
-                    analysis = await asyncio.wait_for(
-                        analysis_task, ANALYSIS_TIMEOUT_SECONDS
-                    )
+                    analysis = await asyncio.wait_for(analysis_task, ANALYSIS_TIMEOUT_SECONDS)
                 except Exception:
                     # Timeout or any failure → graceful placeholder; the panel
                     # and DoneEvent still emit (Reqs 2.3, 3.3, 8.3).
                     analysis_task.cancel()
                     analysis = ally.PLACEHOLDER_ANALYSIS
                 if session.title is None and analysis.topic != ally.TOPIC_PLACEHOLDER:
-                    await db.update_session_title(db_path, session.id, analysis.topic)
+                    await sqlite_dal.update_session_title(db_path, session.id, analysis.topic)
 
                 # Recompute over the updated history (now includes the reply).
-                updated = await db.list_messages(db_path, session.id)
+                updated = await sqlite_dal.list_messages(db_path, session.id)
                 question_pending = settings.marked_questions and await _start_question(
                     settings, db_path, session.id, event, analysis, updated
                 )
@@ -230,7 +233,7 @@ async def stream_turn(
         logger.exception("agent stream failed for session %s", session.id)
         # The partial reply comes before the error row, as it did on screen.
         await save_partial()
-        await db.append_message(
+        await sqlite_dal.append_message(
             db_path,
             session_id=session.id,
             role="assistant",

@@ -11,9 +11,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app import checkins
+from app import checkins, sqlite_dal
 from app.checkins import CheckinKind, Window
-from app.db import append_message, create_session, init_db
+from app.sqlite_dal import append_message, create_session, init_db
 
 LATE = Window(time(21, 30), time(5, 0))
 
@@ -67,15 +67,20 @@ async def db_path(tmp_path: Path) -> Path:
     return path
 
 
+async def _next(
+    db_path: Path, session_id: str, message_count: int, now: datetime
+) -> checkins.Checkin | None:
+    done = await sqlite_dal.acknowledged_checkins(db_path, session_id, checkins.day_key(now))
+    return checkins.next_checkin(done, late_window=LATE, message_count=message_count, now=now)
+
+
 async def test_acknowledged_checkin_stays_away_for_the_night(db_path: Path) -> None:
     async def due(now: datetime, session_id: str = "a") -> CheckinKind | None:
-        found = await checkins.next_checkin(
-            db_path, session_id=session_id, late_window=LATE, message_count=3, now=now
-        )
+        found = await _next(db_path, session_id, 3, now)
         return found.kind if found else None
 
     assert await due(_uk(9, 23)) is CheckinKind.PLACE
-    await checkins.acknowledge(db_path, CheckinKind.PLACE, "a", _uk(9, 23))
+    await sqlite_dal.acknowledge_checkin(db_path, CheckinKind.PLACE, "a", _uk(9, 23))
 
     assert await due(_uk(9, 23, 30)) is None
     # After midnight it is still the same night, in any chat.
@@ -86,22 +91,18 @@ async def test_acknowledged_checkin_stays_away_for_the_night(db_path: Path) -> N
 
 async def test_drift_is_acknowledged_per_chat(db_path: Path) -> None:
     async def due(session_id: str) -> CheckinKind | None:
-        found = await checkins.next_checkin(
-            db_path, session_id=session_id, late_window=LATE, message_count=40, now=_uk(9, 10)
-        )
+        found = await _next(db_path, session_id, 40, _uk(9, 10))
         return found.kind if found else None
 
-    await checkins.acknowledge(db_path, CheckinKind.DRIFT, "a", _uk(9, 10))
+    await sqlite_dal.acknowledge_checkin(db_path, CheckinKind.DRIFT, "a", _uk(9, 10))
     assert await due("a") is None
     assert await due("b") is CheckinKind.DRIFT
 
 
 async def test_the_next_kind_shows_after_the_first_is_acknowledged(db_path: Path) -> None:
     now = _uk(9, 23)
-    await checkins.acknowledge(db_path, CheckinKind.PLACE, "a", now)
-    found = await checkins.next_checkin(
-        db_path, session_id="a", late_window=LATE, message_count=40, now=now
-    )
+    await sqlite_dal.acknowledge_checkin(db_path, CheckinKind.PLACE, "a", now)
+    found = await _next(db_path, "a", 40, now)
     assert found is not None
     assert (found.kind, found.question) == (
         CheckinKind.DRIFT,

@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.db import append_message
+from app.sqlite_dal import append_message
 
 
 @pytest.fixture
@@ -122,8 +122,6 @@ async def test_get_messages_empty_for_new_session(client: httpx.AsyncClient) -> 
 async def test_get_messages_returns_404_for_unknown_id(client: httpx.AsyncClient) -> None:
     resp = await client.get("/api/sessions/does-not-exist/messages")
     assert resp.status_code == 404
-
-
 
 
 async def test_get_model_reports_backend_and_models(client: httpx.AsyncClient) -> None:
@@ -236,7 +234,7 @@ async def test_rename_and_delete_unknown_session_are_404(client: httpx.AsyncClie
 async def test_delete_session_removes_it_and_its_messages(
     client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
-    from app.db import list_messages
+    from app.sqlite_dal import list_messages
 
     db = tmp_path / "test.db"
     keep = (await client.post("/api/sessions", json={"title": "keep"})).json()["id"]

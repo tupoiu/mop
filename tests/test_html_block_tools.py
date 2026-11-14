@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 from claude_agent_sdk import SdkMcpTool
 
-from app import blocks, tools
+from app import blocks, sqlite_dal, tools
 from app.backends.claude_code import build_options
 from app.config import Settings
-from app.db import create_session, init_db
+from app.sqlite_dal import create_session, init_db
 from app.tools import ToolContext
 from app.tools.html_blocks import NOT_VISIBLE_MESSAGE, build_tools
 
@@ -93,7 +93,7 @@ async def test_create_returns_mop_block_and_writes_backup(ctx: ToolContext) -> N
             "url": f"/b/{block_id}/v/1",
         }
     }
-    block = await blocks.get_block(ctx.db_path, block_id)
+    block = await sqlite_dal.get_block(ctx.db_path, block_id)
     assert block is not None
     assert block.session_id == ctx.session_id
     assert (ctx.blocks_backup_dir / block_id / "v1.html.gz").is_file()
@@ -117,7 +117,7 @@ async def test_create_limit_and_argument_errors_are_tool_errors(
     assert is_error is True
     assert isinstance(payload["error"], str)
     assert payload["error"]
-    assert await blocks.list_blocks(ctx.db_path) == []
+    assert await sqlite_dal.list_blocks(ctx.db_path) == []
 
 
 async def test_failed_backup_does_not_fail_create(
@@ -154,7 +154,7 @@ async def test_update_own_block_adds_version(ctx: ToolContext) -> None:
             "url": f"/b/{block_id}/v/2",
         }
     }
-    assert await blocks.get_html(ctx.db_path, block_id) == "<p>2</p>"
+    assert await sqlite_dal.get_block_html(ctx.db_path, block_id) == "<p>2</p>"
     assert (ctx.blocks_backup_dir / block_id / "v2.html.gz").is_file()
 
 
@@ -179,7 +179,7 @@ async def test_update_over_limit_is_error(ctx: ToolContext) -> None:
     )
     assert is_error is True
     assert "title" in payload["error"]
-    block = await blocks.get_block(ctx.db_path, block_id)
+    block = await sqlite_dal.get_block(ctx.db_path, block_id)
     assert block is not None
     assert block.version == 1
 
@@ -192,15 +192,15 @@ async def test_update_needs_ownership_or_grant(ctx: ToolContext, other_ctx: Tool
     )
     assert is_error is True
     assert "not visible" in payload["error"]
-    assert await blocks.get_html(ctx.db_path, block_id) == "<p>1</p>"
+    assert await sqlite_dal.get_block_html(ctx.db_path, block_id) == "<p>1</p>"
 
-    await blocks.grant(ctx.db_path, other_ctx.session_id, block_id)
+    await sqlite_dal.grant_block(ctx.db_path, other_ctx.session_id, block_id)
     payload, is_error = await _call(
         other_ctx, "update_html_block", {"block_id": block_id, "html": "<p>x</p>"}
     )
     assert is_error is False
     assert payload["mop_block"]["version"] == 2
-    owner = await blocks.get_block(ctx.db_path, block_id)
+    owner = await sqlite_dal.get_block(ctx.db_path, block_id)
     assert owner is not None
     assert owner.session_id == ctx.session_id
 
@@ -228,7 +228,7 @@ async def test_read_without_grant_returns_access_request(
         "message": NOT_VISIBLE_MESSAGE,
     }
 
-    await blocks.grant(ctx.db_path, other_ctx.session_id, block_id)
+    await sqlite_dal.grant_block(ctx.db_path, other_ctx.session_id, block_id)
     payload, _ = await _call(other_ctx, "read_html_block", {"block_id": block_id})
     assert payload["html"] == "<p>hidden</p>"
 
@@ -250,8 +250,8 @@ async def test_list_shows_own_granted_starred_and_recent_without_html(
     granted = await _create(other_ctx, title="granted")
     starred = await _create(other_ctx, title="starred")
     hidden = await _create(other_ctx, title="hidden")
-    await blocks.grant(ctx.db_path, ctx.session_id, granted)
-    await blocks.set_starred(ctx.db_path, starred, True)
+    await sqlite_dal.grant_block(ctx.db_path, ctx.session_id, granted)
+    await sqlite_dal.set_block_starred(ctx.db_path, starred, True)
     # Push the older blocks out of the 10 most recent.
     recent = [await _create(other_ctx, title=f"recent {i}") for i in range(10)]
 
@@ -308,9 +308,7 @@ def test_build_registry_skips_a_failing_builder(
 
 
 def _settings() -> Settings:
-    return Settings(
-        conversations_db_path=Path("/dev/null"), anthropic_model=None
-    )
+    return Settings(conversations_db_path=Path("/dev/null"), anthropic_model=None)
 
 
 def test_build_options_lists_block_tools_only_with_context(ctx: ToolContext) -> None:

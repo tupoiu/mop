@@ -1,43 +1,19 @@
-"""Marked questions: storage, pacing, writing and marking.
+"""Marked questions: pacing, writing and marking.
 
-See ``specs/marked-questions/spec.md``. Model calls come in as callables.
-This module sits below ``db``, which imports its schema, so it cannot import a backend.
+See ``specs/marked-questions/spec.md``. The table and queries are in ``app.sqlite_dal``.
+Model calls and storage come in as callables.
 """
 
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path
-
-import aiosqlite
 
 from app.events import TopicClass
 
 logger = logging.getLogger(__name__)
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS marked_questions (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id      TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    after_ord       INTEGER NOT NULL,
-    question        TEXT NOT NULL,
-    options_json    TEXT,
-    answer          TEXT NOT NULL,
-    explanation     TEXT NOT NULL,
-    user_answer     TEXT,
-    verdict         TEXT CHECK (verdict IN ('correct','partly','wrong')),
-    feedback        TEXT,
-    created_at      TEXT NOT NULL,
-    answered_at     TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_marked_questions_session ON marked_questions(session_id, id);
-"""
 
 GATE_CLASSES = frozenset({TopicClass.PROGRAMMING_ADJACENT, TopicClass.SCIENTIFIC})
 # Assistant text messages needed after the last question before the next one.
@@ -100,6 +76,10 @@ class QuestionRow:
         return self.user_answer is not None
 
 
+# Stores a draft and returns its row.
+StoreDraft = Callable[[QuestionDraft], Awaitable[QuestionRow]]
+
+
 @dataclass(frozen=True)
 class Marking:
     verdict: Verdict | None
@@ -111,17 +91,6 @@ class PaceState:
     has_unanswered: bool
     # Assistant text messages after the last question. None when the chat has none.
     replies_since_last: int | None
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat()
-
-
-@asynccontextmanager
-async def _connect(path: Path) -> AsyncIterator[aiosqlite.Connection]:
-    async with aiosqlite.connect(path) as conn:
-        await conn.execute("PRAGMA foreign_keys=ON")
-        yield conn
 
 
 # ---------------------------------------------------------------------------
@@ -139,119 +108,6 @@ def pace_allows(pace: PaceState) -> bool:
     if pace.has_unanswered:
         return False
     return pace.replies_since_last is None or pace.replies_since_last >= MIN_REPLIES_BETWEEN
-
-
-# ---------------------------------------------------------------------------
-# Storage
-# ---------------------------------------------------------------------------
-
-_COLUMNS = (
-    "id, session_id, after_ord, question, options_json, answer, explanation, "
-    "user_answer, verdict, feedback, created_at, answered_at"
-)
-
-
-def _row(r: aiosqlite.Row) -> QuestionRow:
-    return QuestionRow(
-        id=r[0],
-        session_id=r[1],
-        after_ord=r[2],
-        question=r[3],
-        options=None if r[4] is None else json.loads(r[4]),
-        answer=r[5],
-        explanation=r[6],
-        user_answer=r[7],
-        verdict=None if r[8] is None else Verdict(r[8]),
-        feedback=r[9],
-        created_at=r[10],
-        answered_at=r[11],
-    )
-
-
-async def insert_question(
-    path: Path, *, session_id: str, after_ord: int, draft: QuestionDraft
-) -> QuestionRow:
-    options_json = json.dumps(draft.options) if draft.options is not None else None
-    async with _connect(path) as conn:
-        cursor = await conn.execute(
-            "INSERT INTO marked_questions (session_id, after_ord, question, options_json, "
-            "answer, explanation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                session_id,
-                after_ord,
-                draft.question,
-                options_json,
-                draft.answer,
-                draft.explanation,
-                _now(),
-            ),
-        )
-        rowid = cursor.lastrowid
-        await conn.commit()
-    if rowid is None:
-        raise RuntimeError("INSERT did not return a rowid")
-    row = await get_question(path, rowid)
-    assert row is not None
-    return row
-
-
-async def get_question(path: Path, question_id: int) -> QuestionRow | None:
-    async with _connect(path) as conn:
-        cursor = await conn.execute(
-            f"SELECT {_COLUMNS} FROM marked_questions WHERE id = ?", (question_id,)
-        )
-        r = await cursor.fetchone()
-    return None if r is None else _row(r)
-
-
-async def list_questions(path: Path, session_id: str) -> list[QuestionRow]:
-    async with _connect(path) as conn:
-        cursor = await conn.execute(
-            f"SELECT {_COLUMNS} FROM marked_questions WHERE session_id = ? ORDER BY id ASC",
-            (session_id,),
-        )
-        rows = await cursor.fetchall()
-    return [_row(r) for r in rows]
-
-
-async def record_answer(
-    path: Path, question_id: int, user_answer: str, marking: Marking
-) -> QuestionRow | None:
-    """Store the answer once. None when the question was already answered."""
-    async with _connect(path) as conn:
-        cursor = await conn.execute(
-            "UPDATE marked_questions SET user_answer = ?, verdict = ?, feedback = ?, "
-            "answered_at = ? WHERE id = ? AND user_answer IS NULL",
-            (user_answer, marking.verdict, marking.feedback, _now(), question_id),
-        )
-        changed = cursor.rowcount
-        await conn.commit()
-    if changed != 1:
-        return None
-    return await get_question(path, question_id)
-
-
-async def pace_state(path: Path, session_id: str) -> PaceState:
-    async with _connect(path) as conn:
-        cursor = await conn.execute(
-            "SELECT EXISTS (SELECT 1 FROM marked_questions "
-            "WHERE session_id = ? AND user_answer IS NULL), "
-            "(SELECT MAX(after_ord) FROM marked_questions WHERE session_id = ?)",
-            (session_id, session_id),
-        )
-        head = await cursor.fetchone()
-        assert head is not None
-        has_unanswered, last_after_ord = bool(head[0]), head[1]
-        if last_after_ord is None:
-            return PaceState(has_unanswered=has_unanswered, replies_since_last=None)
-        cursor = await conn.execute(
-            "SELECT COUNT(*) FROM messages WHERE session_id = ? AND role = 'assistant' "
-            "AND kind = 'text' AND ord > ?",
-            (session_id, last_after_ord),
-        )
-        count = await cursor.fetchone()
-    assert count is not None
-    return PaceState(has_unanswered=has_unanswered, replies_since_last=int(count[0]))
 
 
 # ---------------------------------------------------------------------------
@@ -299,7 +155,7 @@ def parse_question(text: str) -> QuestionDraft | None:
 
 
 async def write_question(
-    ask: ModelCall, path: Path, *, session_id: str, after_ord: int
+    ask: ModelCall, store: StoreDraft, *, session_id: str
 ) -> QuestionRow | None:
     """Ask the forked chat for a question and store it. Never raises."""
     try:
@@ -307,7 +163,7 @@ async def write_question(
         if draft is None:
             logger.info("marked question: none written session=%s", session_id)
             return None
-        row = await insert_question(path, session_id=session_id, after_ord=after_ord, draft=draft)
+        row = await store(draft)
     except Exception as exc:
         logger.warning("marked question: writing failed session=%s: %r", session_id, exc)
         return None
@@ -320,19 +176,15 @@ _tasks: set[asyncio.Task[QuestionRow | None]] = set()
 _writing: set[str] = set()
 
 
-async def may_ask(path: Path, session_id: str) -> bool:
+def may_ask(session_id: str, pace: PaceState) -> bool:
     """The pace rule for this chat, counting a question still being written."""
-    if session_id in _writing:
-        return False
-    return pace_allows(await pace_state(path, session_id))
+    return session_id not in _writing and pace_allows(pace)
 
 
-def start_writing(ask: ModelCall, path: Path, *, session_id: str, after_ord: int) -> None:
+def start_writing(ask: ModelCall, store: StoreDraft, *, session_id: str) -> None:
     """Write a question in the background. The caller does not wait."""
     _writing.add(session_id)
-    task = asyncio.create_task(
-        write_question(ask, path, session_id=session_id, after_ord=after_ord)
-    )
+    task = asyncio.create_task(write_question(ask, store, session_id=session_id))
     _tasks.add(task)
 
     def _done(t: asyncio.Task[QuestionRow | None]) -> None:
