@@ -1,0 +1,18 @@
+<details open>
+  <summary>What the store and the reporter do</summary>
+  <div><ul>
+    <li><b>The store keeps everything.</b> A report is filed the moment a text agent makes it. Nothing is deleted. A superseded report stays in the store, marked with the report that replaced it.</li>
+    <li><b>Roylance only gets visible reports.</b> When a debounce ends, the engine takes the pending reports that are not hidden. A report superseded while it was held never reaches Roylance.</li>
+    <li><b>The reporter is off the fast path.</b> It reviews each filed report on its own, about half a second per batch. No report waits for it. The one exception is the hot swap, which waits for the review of the complete report so that the fork is built from the curated store.</li>
+    <li><b>The fork leaves out hidden reports.</b> Roylance has already seen three reports that the complete report covers. They stay in Roylance's context, but Roylance 2 starts without them.</li>
+    <li><b>The reporter is scripted here.</b> Its rules: a complete report covers every earlier partial or single-fact report, and the report that names the files covers the one that only counts them.</li>
+  </ul></div>
+</details>
+<details>
+  <summary>What this version does not do</summary>
+  <div><ul>
+    <li>Nothing calls <code>contradict</code>. No report in this call is wrong.</li>
+    <li>The live voice agent's context is not rewritten when a report it has seen is superseded. Only a fork is built clean.</li>
+    <li>The store does not record what the user heard, only what each voice agent was shown.</li>
+  </ul></div>
+</details>

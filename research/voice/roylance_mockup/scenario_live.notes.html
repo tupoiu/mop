@@ -1,0 +1,23 @@
+<details open>
+  <summary>What happened in this run</summary>
+  <div><ul>
+    <li><b>Roylance hears when work starts.</b> Each text agent that starts on the user's words or on a delegated task puts a note in Roylance's context, such as <q>[TA1(F) started on the user's words.]</q> Work that no agent starts within 15 s is reported to Roylance. Here agents start at once, so that note never fires. A test covers it.</li>
+    <li><b>The question now comes before the held report.</b> The user asked <q>How many files is it?</q> while the slow agent's spoken summary was held. In the previous run the summary reached Roylance 2 0.1 s before the question's transcript, so Roylance 2 read the 12 s summary before answering. The engine now leaves held reports until after the user's words.</li>
+    <li><b>Roylance 2 answered the question first.</b> It said <q>It's two files, pipeline.py and whisper.py, under voice.</q> That counts the voice folder, not the repo.</li>
+    <li><b>The bug was never said.</b> After the answer, Roylance 2 stayed quiet. The summary that the pipeline will not run never reached the user.</li>
+    <li><b>Roylance filled twice and repeated itself.</b> <q>Checking now. The top level has a voice folder, so I'm looking inside it.</q> was followed by <q>Yes, there's a voice folder at the top level, next to text and pyproject.toml. Checking what's inside.</q> The run before the start notes did not do this. One run cannot tell whether the notes caused it.</li>
+    <li><b>Lines got longer again.</b> The first answer was 8.2 s, two long sentences.</li>
+    <li><b>Prompt and speech.</b> Roylance's system prompt is <code>roylance_system.md</code>. Each report shows its completeness to Roylance. Speech is at Piper length scale 0.683.</li>
+  </ul></div>
+</details>
+<details>
+  <summary>How the live run works</summary>
+  <div><ul>
+    <li><b>Models.</b> Roylance, the reporter and the fast text agents are Claude Haiku. The slow text agent is Claude Opus. All of them go through the <code>claude</code> command with tools and project settings turned off. </li>
+    <li><b>Latency.</b> A model call blocks the simulation, so virtual time stands still. The call's real API time is then slept on the virtual clock. Both models took about 2 s for a typical call.</li>
+    <li><b>Recordings.</b> Every response is saved with its latency. A rebuild replays them, so the page is reproducible and costs nothing to build again.</li>
+    <li><b>Still scripted.</b> The user's two utterances, the moment of the interruption, and the five-file repo that the read-only tools run over.</li>
+    <li><b>Two engine rules were added for real models.</b> A fast agent that marks a report complete has it filed as specific. Hot swaps run one at a time.</li>
+    <li><b>The reporter and the store.</b> As in the report store mockup: every report is filed, the reporter supersedes reports that a later one covers, and a fork is built without the hidden ones.</li>
+  </ul></div>
+</details>

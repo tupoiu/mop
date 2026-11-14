@@ -1,0 +1,7 @@
+# Piper voice models (63 MB each). build.py downloads them.
+voices/
+# Rendered speech clips. build.py regenerates them.
+audio/
+__pycache__/
+# Built pages with embedded audio. build.py regenerates them.
+dist/
