@@ -69,3 +69,35 @@ def test_acknowledgement_survives_a_reload_and_other_chats(page: Page, checkin_u
 
     shown = page.locator("#checkin-question").text_content()
     assert shown != PLACE or page.locator("#checkin").is_hidden()
+
+
+def test_mute_frees_send_and_hides_the_question(
+    page: Page, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """A fresh app: the tests above have acknowledged `place` on the shared one."""
+    with real_app(
+        tmp_path_factory.mktemp("mop-checkin-mute"),
+        ALLY_CHECKINS="on",
+        ALLY_LATE_WINDOW="00:00-23:59",
+    ) as url:
+        page.goto(f"{url}/")
+        composer = page.locator("#composer-input")
+        composer.fill("When is high water?")
+        composer.press("Enter")
+        expect(page.locator(".bubble.assistant li")).to_have_count(2)
+        expect(page.locator("#checkin-question")).to_have_text(PLACE)
+        expect(page.locator("#checkin-mute")).to_be_visible()
+
+        page.locator("#checkin-mute").click()
+        expect(page.locator("#checkin")).to_be_hidden()
+        expect(page.locator("#composer-send")).to_be_enabled()
+        expect(composer).to_be_focused()
+
+        # Inside the five minutes the question stays away after the next reply.
+        composer.fill("and low water?")
+        composer.press("Enter")
+        expect(page.locator(".bubble.assistant li")).to_have_count(4)
+        expect(page.locator("#composer-send")).to_have_text("Send")
+        page.wait_for_timeout(300)
+        shown = page.locator("#checkin-question").text_content()
+        assert shown != PLACE or page.locator("#checkin").is_hidden()

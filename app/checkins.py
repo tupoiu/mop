@@ -1,7 +1,7 @@
 """Ally check-ins: one leading question at certain moments. No model call.
 
 See ``specs/ally-checkins/spec.md``. The rules are pure functions of the clock
-and the chat's message count. Acknowledgements are stored per day.
+and the chat's message count. Acknowledgements and mutes are stored per day.
 """
 
 from collections.abc import AsyncIterator
@@ -18,6 +18,7 @@ _UK_ZONE = ZoneInfo("Europe/London")
 # The day turns over at 05:00, so 23:30 and 01:00 belong to the same night.
 _DAY_STARTS = timedelta(hours=5)
 DRIFT_MESSAGE_COUNT = 40
+MUTE_FOR = timedelta(minutes=5)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ally_checkins (
@@ -25,6 +26,13 @@ CREATE TABLE IF NOT EXISTS ally_checkins (
     scope            TEXT NOT NULL,
     day              TEXT NOT NULL,
     acknowledged_at  TEXT NOT NULL,
+    PRIMARY KEY (kind, scope, day)
+);
+CREATE TABLE IF NOT EXISTS ally_checkin_mutes (
+    kind      TEXT NOT NULL,
+    scope     TEXT NOT NULL,
+    day       TEXT NOT NULL,
+    muted_at  TEXT NOT NULL,
     PRIMARY KEY (kind, scope, day)
 );
 """
@@ -53,6 +61,8 @@ QUESTIONS: dict[CheckinKind, str] = {
 class Checkin:
     kind: CheckinKind
     question: str
+    # False after the one mute of this check-in was used.
+    can_mute: bool
 
 
 @dataclass(frozen=True)
@@ -129,6 +139,29 @@ async def acknowledge(
         await conn.commit()
 
 
+async def mute(path: Path, kind: CheckinKind, session_id: str, now: datetime | None = None) -> None:
+    """Hide the check-in for ``MUTE_FOR``. Only the first mute of a check-in counts."""
+    stamp = (now or datetime.now(UTC)).isoformat()
+    async with _connect(path) as conn:
+        await conn.execute(
+            "INSERT OR IGNORE INTO ally_checkin_mutes (kind, scope, day, muted_at) "
+            "VALUES (?, ?, ?, ?)",
+            (kind.value, scope_of(kind, session_id), day_key(now), stamp),
+        )
+        await conn.commit()
+
+
+async def _muted(path: Path, session_id: str, day: str) -> dict[CheckinKind, datetime]:
+    """When each check-in of the day was muted."""
+    async with _connect(path) as conn:
+        cursor = await conn.execute(
+            "SELECT kind, muted_at FROM ally_checkin_mutes WHERE day = ? AND scope IN ('', ?)",
+            (day, session_id),
+        )
+        rows = await cursor.fetchall()
+    return {CheckinKind(r[0]): datetime.fromisoformat(r[1]) for r in rows if r[0] in CheckinKind}
+
+
 async def _acknowledged(path: Path, session_id: str, day: str) -> set[CheckinKind]:
     async with _connect(path) as conn:
         cursor = await conn.execute(
@@ -147,12 +180,16 @@ async def next_checkin(
     message_count: int,
     now: datetime | None = None,
 ) -> Checkin | None:
-    """The first due check-in that was not acknowledged today, if any."""
+    """The first due check-in that is not acknowledged today and not muted now, if any."""
     due = due_kinds(late_window, message_count, now)
     if not due:
         return None
+    moment = now or datetime.now(UTC)
     done = await _acknowledged(path, session_id, day_key(now))
+    muted = await _muted(path, session_id, day_key(now))
     for kind in due:
-        if kind not in done:
-            return Checkin(kind=kind, question=QUESTIONS[kind])
+        muted_at = muted.get(kind)
+        if kind in done or (muted_at is not None and moment < muted_at + MUTE_FOR):
+            continue
+        return Checkin(kind=kind, question=QUESTIONS[kind], can_mute=muted_at is None)
     return None

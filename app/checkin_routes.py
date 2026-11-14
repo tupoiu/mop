@@ -14,6 +14,7 @@ api = APIRouter(prefix="/api")
 class CheckinOut(TypedDict):
     kind: str
     question: str
+    can_mute: bool
 
 
 class CheckinResponse(TypedDict):
@@ -43,11 +44,20 @@ async def _get_checkin(request: Request, session_id: str) -> CheckinResponse:
     )
     if due is None:
         return CheckinResponse(checkin=None)
-    return CheckinResponse(checkin=CheckinOut(kind=due.kind.value, question=due.question))
+    return CheckinResponse(
+        checkin=CheckinOut(kind=due.kind.value, question=due.question, can_mute=due.can_mute)
+    )
 
 
 @api.post("/sessions/{session_id}/checkin/{kind}/ack", status_code=status.HTTP_204_NO_CONTENT)
 async def _ack_checkin(request: Request, session_id: str, kind: CheckinKind) -> Response:
     settings = await _require_session(request, session_id)
     await checkins.acknowledge(settings.conversations_db_path, kind, session_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@api.post("/sessions/{session_id}/checkin/{kind}/mute", status_code=status.HTTP_204_NO_CONTENT)
+async def _mute_checkin(request: Request, session_id: str, kind: CheckinKind) -> Response:
+    settings = await _require_session(request, session_id)
+    await checkins.mute(settings.conversations_db_path, kind, session_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
