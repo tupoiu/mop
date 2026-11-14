@@ -4,7 +4,7 @@ import re
 
 from playwright.sync_api import Page, expect
 
-_WORDS_LINE = re.compile(r"^Random words: \w+$")
+_WORDS_LINE = re.compile(r"^\w+$")
 
 
 def test_alt_arrows_step_through_chats(page: Page, stub_url: str) -> None:
@@ -42,9 +42,9 @@ def test_random_words_button_adds_one_word_per_press(page: Page, stub_url: str) 
 
     typed, blank, more = composer.input_value().split("\n")
     assert (typed, blank) == ("Name my boat.", "")
-    assert re.match(r"^Random words: (\w+, ){2}\w+$", more), more
+    assert re.match(r"^(\w+, ){2}\w+$", more), more
     assert more.startswith(f"{words}, ")
-    assert len(set(more.removeprefix("Random words: ").split(", "))) == 3
+    assert len(set(more.split(", "))) == 3
 
 
 def test_random_words_palette_command(page: Page, stub_url: str) -> None:
