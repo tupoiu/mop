@@ -83,6 +83,26 @@ async def test_read_url_fetches_a_public_address(monkeypatch: pytest.MonkeyPatch
     assert result["content"][0]["text"] == "tide tables"
 
 
+async def test_read_url_returns_a_web_page_as_its_visible_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.tools import read_url as module
+
+    page = (
+        "<html><head><title>T</title><style>p { color: red }</style></head><body>"
+        "<script>var hidden = 1;</script><h1>Elephants</h1>\n<p>They live <b>60</b> years.</p>"
+        "</body></html>"
+    )
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, text=page, headers={"content-type": "text/html"})
+    )
+    monkeypatch.setattr(module, "_client", lambda: _mock_client(transport))
+
+    result = await module.read_url.handler({"url": "http://93.184.216.34/"})
+
+    assert result["content"][0]["text"] == "Elephants They live 60 years."
+
+
 async def test_read_url_refuses_a_redirect_to_a_private_address(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
