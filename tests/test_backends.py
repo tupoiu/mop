@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 import pytest
+from claude_agent_sdk import AssistantMessage, TextBlock
 
 from app import backends, sqlite_dal
 from app.agent import stream_turn
@@ -292,3 +293,48 @@ async def test_claude_code_ask_fork_needs_a_session() -> None:
         await backends.ClaudeCodeBackend().ask_fork(
             _settings("claude_code"), prompt="p", history=[], resume_id=None
         )
+
+
+# ----- complete() with a system prompt -----
+
+
+async def test_openrouter_complete_sends_the_system_prompt_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[Any] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    _mock_transport(monkeypatch, reply)
+
+    await OpenRouterBackend().complete(_settings(), prompt="p", model="m", system="be brief")
+    assert sent[0]["messages"] == [
+        {"role": "system", "content": "be brief"},
+        {"role": "user", "content": "p"},
+    ]
+
+
+async def test_claude_code_complete_with_a_system_prompt_has_no_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[Any] = []
+
+    async def fake_query(*, prompt: str, options: Any = None) -> AsyncIterator[Any]:
+        seen.append(options)
+        yield AssistantMessage(content=[TextBlock(text="ok")], model="m")
+
+    monkeypatch.setattr("app.backends.claude_code.query", fake_query)
+
+    backend = backends.ClaudeCodeBackend()
+    settings = _settings("claude_code")
+    assert await backend.complete(settings, prompt="p", model="m") == "ok"
+    assert await backend.complete(settings, prompt="p", model="m", system="be brief") == "ok"
+    plain, with_system = seen
+    assert plain.system_prompt is None
+    assert (with_system.system_prompt, with_system.tools, with_system.max_turns) == (
+        "be brief",
+        [],
+        1,
+    )

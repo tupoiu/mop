@@ -18,6 +18,8 @@ def _clean_env(monkeypatch):
         "OPENROUTER_API_KEY",
         "OPENROUTER_MODEL",
         "OPENROUTER_BASE_URL",
+        "VOICE_FAST_MODEL",
+        "VOICE_REPORTER_MODEL",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -194,3 +196,15 @@ def test_marked_questions_rejects_other_values(monkeypatch, raw):
 
     with pytest.raises(RuntimeError, match="MARKED_QUESTIONS"):
         load_settings()
+
+
+def test_the_voice_reporter_has_its_own_model(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("AGENT_BACKEND", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "key")
+
+    assert load_settings().voice_reporter_model == "anthropic/claude-haiku-4.5"
+    assert load_settings().voice_fast_model == "anthropic/claude-haiku-4.5"
+
+    monkeypatch.setenv("VOICE_REPORTER_MODEL", "some/model")
+    assert load_settings().voice_reporter_model == "some/model"

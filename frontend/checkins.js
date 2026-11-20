@@ -21,6 +21,8 @@ function show(sessionId, checkin) {
   strip().hidden = false;
   document.getElementById("composer-send").disabled = true;
   document.getElementById("checkin-ack").focus();
+  // A voice call cannot acknowledge it. The call ends.
+  document.dispatchEvent(new CustomEvent("mop:checkin-open"));
 }
 
 function hide() {

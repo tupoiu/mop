@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 from typing_extensions import TypedDict
 
-from app import agent, block_routes, checkin_routes, question_routes, tools
+from app import agent, block_routes, checkin_routes, question_routes, tools, voice_routes
 from app.backends import get_backend
 from app.backends.base import WebAccess
 from app.config import Settings, load_settings
@@ -42,6 +42,7 @@ from app.sqlite_dal import (
     update_session_model,
     update_session_title,
 )
+from app.voice.call import Call
 
 logger = logging.getLogger(__name__)
 
@@ -393,8 +394,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     session_locks: dict[str, asyncio.Lock] = {}
     app.state.session_locks = session_locks
+    voice_calls: dict[str, Call] = {}
+    app.state.voice_calls = voice_calls
 
     yield
+
+    for call in voice_calls.values():
+        call.close()
 
     logger.info("Shutting down.")
 
@@ -436,6 +442,7 @@ def create_app() -> FastAPI:
     application.include_router(block_routes.pages)
     application.include_router(checkin_routes.api)
     application.include_router(question_routes.api)
+    application.include_router(voice_routes.api)
 
     application.mount(
         "/",

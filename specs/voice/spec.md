@@ -1,42 +1,139 @@
-# Voice mode (prototype)
+# Live voice mode
 
-Speak a message, hear the start of the reply, keep talking. Source: ROADMAP, "Responsive
-voice control". This is a prototype: it runs in the browser only and adds no server code.
+Talk to mop and get a spoken answer in about a second, while the chat's own model works
+on the full answer. Source: `roadmap/INTENT-interactive-voice-call.md` and ROADMAP,
+"Responsive voice control". The engine was prototyped in `research/voice/roylance_mockup`.
 
 ## Behaviour
 
-- `voice` under the composer turns voice mode on. Escape or the button turns it off.
-  The button is hidden when the browser has no speech recognition (Firefox).
-- On: the microphone opens. Interim words show in the composer. When the speaker pauses,
-  the text is sent as a normal message, in the open chat, with that chat's history.
-- The reply streams to the screen as always. Only the quick answer is spoken: the first
-  3 sentences, each as soon as it is complete. Markdown marks and code blocks are not read.
-- When the speech ends, the microphone opens again. The loop is hands-free.
-- The microphone is closed while the reply is spoken, so mop does not hear itself.
+- `voice` under the composer starts a call in the open chat. The button, Escape, or a
+  change of chat ends it. The button is hidden when the browser has no speech
+  recognition (Firefox).
+- The call starts with the chat's history: the newest text messages that fit 24,000
+  characters, each cut to 2,000.
+- When you stop speaking, three things start at the same time:
+  - **Roylance**, the voice agent, decides what to say. It speaks in short lines.
+  - A **fast text agent** looks for single facts with read-only tools, and reports them.
+  - **Chat**, the slow agent, is one turn of the chat's own model on your exact words.
+    The turn is stored and drawn like a typed message. It has the chat's normal tools.
+- Chat's reply is the *complete* report. A summary agent (one fast call) writes a two
+  or three sentence spoken summary of it, and Roylance says that summary. A short plain
+  reply is spoken as it is.
+- A typed message and a spoken one do not run at the same time. The later one waits.
+- Space, or `interrupt` in the call panel, stops Roylance and opens the microphone.
+  Roylance is told what you heard before the cut.
+- With `headphones` ticked, the microphone stays open while Roylance speaks, and
+  talking interrupts it. Without headphones the microphone would hear Roylance, so by
+  default it is closed during speech.
+- The call panel shows the state, the last line, the agents with the busy ones marked,
+  the time to the first spoken word, and a log of the engine's events.
+- An ally check-in ends the call. A voice call cannot acknowledge it.
+- The end of the call stops Chat's turn in progress. The part of the reply that was
+  written is kept, as with Stop.
+
+## The engine's rules
+
+`app/voice/engine.py` owns every scheduling decision. `tests/test_voice_engine.py`
+asserts each rule on a scripted call that runs on a virtual clock.
+
+- **Eager start.** Text agents start on the utterance before Roylance asks for them.
+- **Forks.** Roylance may delegate one lookup. The new fast agent is a fork of the
+  latest fast agent, with its whole chat. An idle fast agent is reused.
+- **One slow agent.** Chat works on one task at a time. An utterance that arrives while
+  it is busy waits. Roylance is told. All waiting utterances go to Chat as one task.
+- **Start notes.** Roylance's context gets a note when an agent starts on work. If no
+  agent starts in 15 s, it gets a note that says so. It must not promise work that
+  no agent started. A fast agent starts at once today, so this note is a safety net.
+  The wait for a busy Chat has its own note and no alarm.
+- **Debounce.** A report waits 0.2 s for others when Roylance is silent. When Roylance
+  speaks, reports wait until 0.5 s before the speech ends, and at most 2 s. The batch
+  becomes one snippet.
+- **Report store.** Every report is filed and kept. A reporter runs beside the call.
+  It hides a report that a later one covers. A report that never reached Roylance is
+  then never shown. It also marks a report as wrong when a later one contradicts it.
+  If Roylance saw the wrong report, it gets a note with the correction.
+- **Complete reports.** A complete report waits up to 2 s for the reporter. Then the
+  reports it supersedes leave Roylance's context and the complete report goes in,
+  cut to 4,000 characters.
+- **Queued lines.** Roylance sees a line that waits behind the current one as planned,
+  not said. A new line replaces every line still waiting. Roylance is told to keep what
+  still matters from them.
+- **Barge-in.** The user's speech cancels the current snippet, the queued snippets and
+  the reply being planned. Speech with no words (noise) lets Roylance carry on.
+- **Lost speech.** Speech that gives no words and no end in 30 s is treated as noise.
+  The page repeats its `speech_start` every 10 s while it still hears words.
+- **Failures.** A failed model call ends that agent's task. The call goes on. The
+  error is in the call log and the server log.
+
+### Different from the mockup
+
+- The mockup started a new slow agent for each utterance unless a complete report was
+  held. Here the slow agent is the chat itself, so there is one, and every utterance
+  goes to it. This keeps the stored chat in order.
+- The mockup warmed a fork of Roylance for a complete report and swapped it in. Each
+  fast call here is stateless, so there is nothing to warm. The context is rebuilt in place.
+- The mockup forked the slow agent to write the spoken summary. Here the summary is one
+  call of the fast model, with the reply and the last three spoken lines.
+- Speech length was known from the rendered audio. Here it is estimated at 15
+  characters a second until the browser says the speech ended.
+
+## Models
+
+| Agent | Model | Tools |
+|---|---|---|
+| Roylance, fast text agents, summary, reporter | `VOICE_FAST_MODEL` | Fast text agents: read-only commands |
+| Chat | The chat's model | The chat's tools |
+
+A fast call is `Backend.complete` with a system prompt: one request, no tools.
+Roylance's prompt is `app/voice/roylance_system.md`. The other prompts are in
+`app/voice/models.py`. Each fast call gets at most 24,000 characters of the agent's chat.
+
+Fast text agents can only read (`app/voice/tools.py`): `search` over all stored chats,
+`message` and `blocks`/`block` of this chat, and `fetch` of a public URL while Web Fetch
+is on. A fast agent stops after 7 actions on one task.
+
+"Read-only" has one limit. With Web Fetch on, a fast agent can search every stored chat
+and also request a public URL. Text in a fetched page could tell it to put chat text
+in a URL. Private addresses are refused. Keep Web Fetch off for a call that does not need it.
 
 ## Latency
 
-Time to the first spoken word is the model's time to its first full sentence.
+The time from the end of your speech to Roylance's first word is one fast-model call.
+It is logged (`voice first word`) and shown in the panel.
 
-- `openrouter` with a fast model: about a second.
-- `claude_code`: several seconds, because each turn starts the CLI.
+- `openrouter` with a small model: about a second.
+- `claude_code`: 13 s in one measured call, because each fast call starts the CLI.
+  Not tuned. Use `openrouter` for voice.
 
-The roadmap's idea of a separate fast thread for the quick answer is the fix for a slow
-main model. It needs a streaming side-model call that does not start the CLI. Not built.
+## Protocol
+
+- `POST /api/sessions/{id}/voice` starts the call and returns its event stream.
+  A second call on the same chat ends the first.
+- `POST /api/voice/{call_id}/input` takes what the page heard or said:
+  `speech_start` (with the text heard of a cut snippet), `utterance`, `speech_abandoned`,
+  `spoken` (a snippet ended), `hangup`.
+- Stream events: `call`, `say`, `trace`, `latency`, `ended`, and the chat turn's events:
+  `user_message`, then the same events a typed message streams.
 
 ## Privacy
 
 Chrome's `SpeechRecognition` sends the audio to Google for recognition. Speech output
-(`speechSynthesis`) is local. A local recogniser would need a server-side model.
+(`speechSynthesis`) is local.
 
 ## Code
 
-`frontend/voice.js`. `frontend/stream.js` announces reply text and the end of a turn as
-DOM events (`mop:assistant-text`, `mop:turn-end`); voice mode listens to them.
+- `app/voice/engine.py`: the engine. `app/voice/reports.py`: the report store.
+- `app/voice/models.py`: prompts and model adapters. `app/voice/tools.py`: read-only tools.
+- `app/voice/call.py`: one call, wired to the chat and the browser.
+- `app/voice_routes.py`: the routes, and the chat turn that is the slow agent.
+- `frontend/voice.js`: the page's microphone, voice and call panel.
 
-## Not in the prototype
+## Not built
 
-- A quick-answer model separate from the main model.
-- Interrupting the spoken reply by talking.
+- Server-side speech recognition and speech. They would remove the Google dependency,
+  support Firefox, and may allow barge-in without headphones.
+- The chat is not marked busy during Chat's turn. A typed message then gets "still answering".
+- Chat's progress during a long turn. Roylance hears nothing from Chat until the reply ends.
+- A conversational mode and a prototyping mode, as the intent's follow-up describes.
 - A wake word. Voice selection. Languages other than the browser's.
-- "Make a version of that in your container": needs contraptions.
+- Roylance's spoken lines are not stored. The stored chat holds your words and Chat's replies.

@@ -13,7 +13,8 @@ through a pluggable **backend**: the Claude Code CLI or OpenRouter. Both offer t
 3. [Access Control / Lock-down](#access-control--lock-down)
 4. [Environment Variables](#environment-variables)
 5. [HTML Blocks](#html-blocks)
-6. [How to Add a New Tool](#how-to-add-a-new-tool)
+6. [Voice Calls](#voice-calls)
+7. [How to Add a New Tool](#how-to-add-a-new-tool)
 
 ---
 
@@ -157,6 +158,8 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 | `ALLY_CHECKINS` | No | `on` | `on` or `off`. The Ally asks one leading question at certain times of day and blocks Send until it is acknowledged. See `specs/ally-checkins/spec.md`. |
 | `BLOCKS_BACKUP_DIR` | No | `./block-backups` | Where every HTML block version is also written as gzip. `scripts/restore_blocks.py` rebuilds the block tables from it. |
 | `MARKED_QUESTIONS` | No | `off` | `on`: at a natural pause in a technical chat, ask one small question the user can answer and have marked. Each question costs one call to the chat's model. See `specs/marked-questions/spec.md`. |
+| `VOICE_FAST_MODEL` | No | The backend's small model (`claude-haiku-4-5-20251001` / `anthropic/claude-haiku-4.5`) | The model for the voice agent and the fast text agents of a voice call. A faster model gives a faster first word. See `specs/voice/spec.md`. |
+| `VOICE_REPORTER` | No | `on` | `on` or `off`. A reporter hides reports that a later report covers or contradicts, during a voice call. Each review is one call to the fast model. |
 | `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier, `claude_code` backend only. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
 | `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mop.example.com`. |
 | `BASIC_AUTH_USER` | Caddy only | — | Basic-auth username Caddy checks. |
@@ -177,6 +180,16 @@ To see two demo chats with blocks (no model calls):
 ```bash
 uv run python scripts/seed_demo_blocks.py
 ```
+
+---
+
+## Voice Calls
+
+`voice` under the composer starts a live call in the open chat. A fast voice agent
+(Roylance) answers at once. Behind it, fast text agents look up single facts with
+read-only tools, and the chat's own model answers the same words in full on screen.
+Roylance then says a short summary of that answer. Space interrupts it.
+Needs a browser with speech recognition (Chrome). Design: `specs/voice/spec.md`.
 
 ---
 

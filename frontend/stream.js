@@ -29,7 +29,7 @@ export function parseSSEBlock(block) {
   }
 }
 
-async function* sseEvents(body) {
+export async function* sseEvents(body) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -59,6 +59,12 @@ const HANDLERS = {
   ally_summary: applyAllySummary,
   error: (data) => addNotice(`Error: ${data.message}`, { error: true }),
 };
+
+// Draw one event of a turn. A voice call streams the same events as a typed message.
+export function handleTurnEvent(type, data) {
+  const handle = HANDLERS[type];
+  if (handle) handle(data);
+}
 
 export function isBusy(sessionId = state.activeSessionId) {
   return state.turns.has(sessionId);
@@ -113,12 +119,7 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
         showUsage(data.usage);
         break;
       }
-      const handle = HANDLERS[type];
-      if (handle) handle(data);
-      // Voice mode speaks the reply as it arrives.
-      if (type === "text") {
-        document.dispatchEvent(new CustomEvent("mop:assistant-text", { detail: data.text }));
-      }
+      handleTurnEvent(type, data);
       if (type === "error") break;
     }
   } catch (err) {

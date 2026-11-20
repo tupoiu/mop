@@ -90,8 +90,10 @@ class Backend(Protocol):
         """
         ...
 
-    async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
-        """Single non-streaming completion. Used by the ally side-model."""
+    async def complete(
+        self, settings: Settings, *, prompt: str, model: str, system: str | None = None
+    ) -> str:
+        """Single non-streaming completion, with no tools. Used by the side-models."""
         ...
 
     async def ask_fork(

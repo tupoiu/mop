@@ -126,8 +126,14 @@ class ClaudeCodeBackend:
                 )
                 return
 
-    async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
-        return await _reply_text(prompt, ClaudeAgentOptions(model=model))
+    async def complete(
+        self, settings: Settings, *, prompt: str, model: str, system: str | None = None
+    ) -> str:
+        if system is None:
+            return await _reply_text(prompt, ClaudeAgentOptions(model=model))
+        # ``tools=[]`` turns off every built-in tool: the caller's system prompt is the whole job.
+        options = ClaudeAgentOptions(model=model, system_prompt=system, tools=[], max_turns=1)
+        return await _reply_text(prompt, options)
 
     async def ask_fork(
         self,

@@ -1,0 +1,321 @@
+"""A voice call over HTTP: the event stream out, the browser's input in.
+
+The models are fakes. The engine, the call wiring and the stored chat are real.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from app.events import DoneEvent, ErrorEvent, TextEvent, ToolCallEvent
+from app.voice import call as voice_call
+from app.voice.models import REPORTER_SYSTEM, SUMMARY_SYSTEM, VOICE_SYSTEM
+
+CHAT_REPLY = "## The tide\n\n- It turns at **14:10**.\n- High water is 4.2 m."
+SUMMARY = "It turns at ten past two. High water is four point two metres."
+
+
+@pytest.fixture
+async def client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[httpx.AsyncClient]:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("CONVERSATIONS_DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setenv("VOICE_FAST_MODEL", "fast-model")
+    monkeypatch.setenv("VOICE_REPORTER_MODEL", "reporter-model")
+    # The test's browser never reports the end of speech. Do not wait for it.
+    monkeypatch.setattr(voice_call, "SPEECH_GRACE_SECONDS", 0.0)
+    monkeypatch.setattr(voice_call, "SPEECH_CHARS_PER_SECOND", 10_000.0)
+
+    from app.main import app
+
+    receive_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    send_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    task = asyncio.ensure_future(
+        app({"type": "lifespan", "asgi": {"version": "3.0"}}, receive_q.get, send_q.put)
+    )
+    await receive_q.put({"type": "lifespan.startup"})
+    assert (await send_q.get())["type"] == "lifespan.startup.complete"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),  # type: ignore[arg-type]
+        base_url="http://test",
+    ) as c:
+        yield c
+
+    await receive_q.put({"type": "lifespan.shutdown"})
+    assert (await send_q.get())["type"] == "lifespan.shutdown.complete"
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+
+
+@pytest.fixture
+def fast_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
+    """Fake the fast model. Roylance speaks once for the user, and repeats spoken reports."""
+    calls: list[tuple[str, str, str]] = []
+
+    async def complete(
+        self: Any, settings: Any, *, prompt: str, model: str, system: str | None = None
+    ) -> str:
+        calls.append((model, system or "", prompt))
+        if system == VOICE_SYSTEM:
+            last = prompt.rsplit("\n\n", 1)[-1]
+            if last.startswith("REPORT: ") and "(spoken): " in last:
+                return json.dumps({"say": last.split("(spoken): ", 1)[1]})
+            if "YOU SAID" not in prompt:
+                return json.dumps({"say": "Let me look.", "delegate": None})
+            return json.dumps({"say": None})
+        if system == SUMMARY_SYSTEM:
+            return SUMMARY
+        if system == REPORTER_SYSTEM:
+            return '{"supersede": [], "contradict": []}'
+        return "DONE"
+
+    monkeypatch.setattr("app.backends.claude_code.ClaudeCodeBackend.complete", complete)
+    return calls
+
+
+def _chat_model(monkeypatch: pytest.MonkeyPatch, *events: Any) -> list[str]:
+    """Fake the chat's own turn. Returns the list of the prompts it got."""
+    prompts: list[str] = []
+
+    async def fake_stream_turn(
+        settings: Any, db_path: Any, session: Any, user_content: str, web: Any = None
+    ) -> AsyncIterator[Any]:
+        prompts.append(user_content)
+        for event in events:
+            yield event
+
+    monkeypatch.setattr("app.agent.stream_turn", fake_stream_turn)
+    return prompts
+
+
+def _frames(raw: bytes) -> list[tuple[str, dict[str, Any]]]:
+    frames = []
+    for block in raw.decode().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if "event" in fields:
+            frames.append((fields["event"], json.loads(fields["data"])))
+    return frames
+
+
+async def _until(ready: Callable[[], bool]) -> None:
+    """Poll, but never hang: a regression must fail the test."""
+    async with asyncio.timeout(4):
+        while True:
+            if ready():
+                return
+            await asyncio.sleep(0.01)
+
+
+class _Stream:
+    """A call's event stream, read to its end in the background."""
+
+    def __init__(self, client: httpx.AsyncClient, session_id: str, **body: Any) -> None:
+        self._client = client
+        self._task = asyncio.ensure_future(
+            client.post(f"/api/sessions/{session_id}/voice", json=body)
+        )
+        self.session_id = session_id
+
+    async def call(self) -> voice_call.Call:
+        from app.main import app
+
+        async with asyncio.timeout(4):
+            while True:
+                for call in app.state.voice_calls.values():
+                    if call.session_id == self.session_id:
+                        return call  # type: ignore[no-any-return]
+                await asyncio.sleep(0.01)
+
+    async def send(self, call_id: str, **body: Any) -> None:
+        response = await self._client.post(f"/api/voice/{call_id}/input", json=body)
+        assert response.status_code == 204, response.text
+
+    async def frames(self) -> list[tuple[str, dict[str, Any]]]:
+        response = await self._task
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        return _frames(response.content)
+
+
+async def _new_session(client: httpx.AsyncClient) -> str:
+    return str((await client.post("/api/sessions", json={})).json()["id"])
+
+
+async def test_a_spoken_question_gets_a_quick_line_a_chat_turn_and_a_spoken_summary(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fast_calls: list[tuple[str, str, str]],
+) -> None:
+    prompts = _chat_model(
+        monkeypatch,
+        TextEvent(text=CHAT_REPLY, message_ord=2),
+        DoneEvent(session_id="sdk-1", usage={}, is_error=False),
+    )
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+
+    await stream.send(call.id, type="speech_start")
+    await stream.send(call.id, type="utterance", text="What is the tide doing?")
+    await call.engine.settle()
+    await stream.send(call.id, type="hangup")
+    frames = await stream.frames()
+
+    names = [name for name, _ in frames]
+    assert frames[0] == ("call", {"call_id": call.id, "fast_model": "fast-model"})
+    assert names[-1] == "ended"
+    # The chat's own turn: the same events a typed message streams.
+    assert prompts == ["What is the tide doing?"]
+    turn = [(n, d) for n, d in frames if n in ("user_message", "text", "done")]
+    assert turn[0] == ("user_message", {"text": "What is the tide doing?"})
+    assert turn[1] == ("text", {"text": CHAT_REPLY, "message_ord": 2})
+    assert turn[2][0] == "done"
+    # Roylance speaks at once, then says the summary of the chat's reply.
+    said = [d for n, d in frames if n == "say"]
+    assert said == [{"snippet": "S1", "text": "Let me look."}, {"snippet": "S2", "text": SUMMARY}]
+    assert names.index("say") < names.index("user_message") + 3
+    assert [n for n in names if n == "latency"] == ["latency"]
+    # The engine's trace reaches the browser, without the agents' whole chats.
+    traces = [d for n, d in frames if n == "trace"]
+    assert {"Roylance", "Engine", "TA1(F)", "Chat", "Reporter", "Summary"} <= {
+        d["actor"] for d in traces
+    }
+    assert all("chat" not in d for d in traces)
+
+    # The spoken words are stored as the chat's user message.
+    rows = (await client.get(f"/api/sessions/{session_id}/messages")).json()["messages"]
+    assert [json.loads(r["content_json"])["text"] for r in rows] == ["What is the tide doing?"]
+    # Every fast call used the fast model, the reporter its own. The summary read the reply.
+    assert {m for m, system, _ in fast_calls if system != REPORTER_SYSTEM} == {"fast-model"}
+    assert {m for m, system, _ in fast_calls if system == REPORTER_SYSTEM} <= {"reporter-model"}
+    summary_prompt = next(p for _, system, p in fast_calls if system == SUMMARY_SYSTEM)
+    assert summary_prompt.endswith(f"The written reply:\n{CHAT_REPLY}")
+
+
+async def test_the_call_starts_with_the_chats_history(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fast_calls: list[tuple[str, str, str]],
+) -> None:
+    from app.main import app
+    from app.sqlite_dal import append_message
+
+    _chat_model(monkeypatch, DoneEvent(session_id="sdk-1", usage={}, is_error=False))
+    session_id = await _new_session(client)
+    db = app.state.settings.conversations_db_path
+    for role, text in (("user", "The boiler service is on 3 November."), ("assistant", "Noted.")):
+        await append_message(
+            db,
+            session_id=session_id,
+            role=role,
+            kind="text",
+            content_json=json.dumps({"text": text}),
+        )
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    await stream.send(call.id, type="utterance", text="When is the boiler service?")
+    await call.engine.settle()
+    await stream.send(call.id, type="hangup")
+    await stream.frames()
+
+    voice_prompt = next(p for _, system, p in fast_calls if system == VOICE_SYSTEM)
+    assert "EARLIER IN THE CHAT, THE USER WROTE: [#1] The boiler service is on 3 November." in (
+        voice_prompt
+    )
+    assert "EARLIER IN THE CHAT, THE CHAT MODEL WROTE: [#2] Noted." in voice_prompt
+    assert voice_prompt.endswith("ENGINE NOTE: [Chat started on the user's words.]")
+
+
+async def test_a_failed_chat_turn_is_shown_and_reported_to_roylance(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fast_calls: list[tuple[str, str, str]],
+) -> None:
+    _chat_model(
+        monkeypatch,
+        ToolCallEvent(id="t1", name="echo", input={}, message_ord=2),
+        ErrorEvent(message="model overloaded"),
+    )
+    stream = _Stream(client, await _new_session(client))
+    call = await stream.call()
+    await stream.send(call.id, type="utterance", text="Build the page.")
+    await call.engine.settle()
+    await stream.send(call.id, type="hangup")
+    frames = await stream.frames()
+
+    assert ("error", {"message": "model overloaded"}) in frames
+    reports = [d["text"] for n, d in frames if n == "trace" and d.get("role") == "report"]
+    assert "Chat (specific): Chat could not answer. The error: model overloaded" in reports
+
+
+async def test_the_browser_ends_a_snippet_and_a_typed_message_holds_the_chat(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fast_calls: list[tuple[str, str, str]],
+) -> None:
+    from app.main import app
+
+    monkeypatch.setattr(voice_call, "SPEECH_GRACE_SECONDS", 60.0)
+    prompts = _chat_model(monkeypatch, DoneEvent(session_id="sdk-1", usage={}, is_error=False))
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+
+    # A typed message is being answered. The spoken one waits for the chat.
+    lock = app.state.session_locks.setdefault(session_id, asyncio.Lock())
+    await lock.acquire()
+    await stream.send(call.id, type="utterance", text="Hello there.")
+    await _until(lambda: bool(call.speaker._ended))
+    assert prompts == []
+    # Only the browser's word ends the snippet.
+    await stream.send(call.id, type="spoken", snippet="S1")
+    lock.release()
+    await call.engine.settle()
+    assert prompts == ["Hello there."]
+    await stream.send(call.id, type="hangup")
+    said_end = [d for n, d in await stream.frames() if n == "trace" and d["kind"] == "say_end"]
+    assert len(said_end) == 1
+
+
+async def test_a_new_call_on_a_chat_ends_the_old_one(
+    client: httpx.AsyncClient, fast_calls: list[tuple[str, str, str]]
+) -> None:
+    session_id = await _new_session(client)
+    old = _Stream(client, session_id)
+    old_call = await old.call()
+    new = _Stream(client, session_id)
+    frames = await old.frames()
+    assert frames[-1] == ("ended", {"reason": "A newer call took over this chat."})
+
+    new_call = await new.call()
+    assert new_call.id != old_call.id
+    assert (
+        await client.post(f"/api/voice/{old_call.id}/input", json={"type": "hangup"})
+    ).status_code == 404
+    await new.send(new_call.id, type="hangup")
+    await new.frames()
+
+    from app.main import app
+
+    assert app.state.voice_calls == {}
+
+
+async def test_unknown_chats_and_calls_are_404(client: httpx.AsyncClient) -> None:
+    assert (await client.post("/api/sessions/nope/voice", json={})).status_code == 404
+    response = await client.post("/api/voice/nope/input", json={"type": "utterance", "text": "x"})
+    assert response.status_code == 404
+    session_id = await _new_session(client)
+    assert (
+        await client.post(f"/api/voice/{session_id}/input", json={"type": "sing"})
+    ).status_code == 422

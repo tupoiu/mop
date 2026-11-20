@@ -22,6 +22,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from typing_extensions import TypedDict
 
 from app.snippet import find_match, make_snippet
@@ -60,6 +61,16 @@ class _SearchHit(TypedDict):
     match_end: int
 
 
+class _VoiceInput(BaseModel):
+    type: str
+    text: str | None = None
+    snippet: str | None = None
+
+
+def _voice_frame(name: str, payload: dict[str, object]) -> bytes:
+    return f"event: {name}\ndata: {json.dumps(payload)}\n\n".encode()
+
+
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 # Pinned SSE fixture used by test_sse_consumer.py and test_ally_panel.py. Each
@@ -96,7 +107,7 @@ _HISTORY_MARKDOWN = (
     "- one\n- two\n\n"
     "```python\nprint('hi')\n```\n\n"
     "![chart](https://example.com/leak.png?q=secret)\n\n"
-    "<img src=x onerror=\"window.__xss=1\"><script>window.__xss=1</script>"
+    '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>'
 )
 
 
@@ -216,6 +227,63 @@ def _build_stub_app() -> FastAPI:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    # --- Voice call. A scripted call: the page's speech wiring is what is tested. ---
+    voice_queues: dict[str, asyncio.Queue[dict[str, object]]] = {}
+    # What the page posted, for each call. A late hang-up of an older call stays with it.
+    voice_inputs: dict[str, list[dict[str, object]]] = {}
+
+    @app.post("/api/sessions/{session_id}/voice")
+    async def start_voice(session_id: str) -> StreamingResponse:
+        call_id = f"call-{len(voice_queues) + 1}"
+        queue = voice_queues[call_id] = asyncio.Queue()
+        voice_inputs[call_id] = []
+
+        def trace(actor: str, kind: str, text: str, **more: object) -> bytes:
+            return _voice_frame(
+                "trace", {"t": 0.0, "actor": actor, "kind": kind, "text": text, **more}
+            )
+
+        async def stream() -> AsyncIterator[bytes]:
+            yield _voice_frame("call", {"call_id": call_id, "fast_model": "stub-fast"})
+            yield trace("Roylance", "spawn", "The voice agent starts.", state="idle")
+            while True:
+                body = await queue.get()
+                if body["type"] == "hangup":
+                    yield _voice_frame("ended", {"reason": "The call was hung up."})
+                    return
+                if body["type"] == "utterance":
+                    yield trace("TA1(F)", "spawn", "Fresh agent.", state="working")
+                    yield trace("Chat", "spawn", "Fresh agent.", state="working")
+                    yield _voice_frame("say", {"snippet": "S1", "text": "Let me look."})
+                    yield _voice_frame("latency", {"seconds": 0.4})
+                elif body == {"type": "spoken", "text": None, "snippet": "S1"}:
+                    yield _voice_frame("user_message", {"text": "what is the tide doing"})
+                    for chunk in _SSE_FIXTURE_CHUNKS:
+                        yield chunk
+                    yield trace("TA1(F)", "state", "Task finished.", state="idle")
+                    yield trace("Summary", "spawn", "The summary agent.", state="working")
+                    yield trace("Summary", "state", "Summary over.", state="idle")
+                    yield trace("Chat", "state", "Task finished.", state="idle")
+                    yield _voice_frame(
+                        "say",
+                        {"snippet": "S2", "text": "**Hello** world. The rest is on `screen`."},
+                    )
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.post("/api/voice/{call_id}/input", status_code=204)
+    async def voice_input(call_id: str, body: _VoiceInput) -> None:
+        voice_inputs[call_id].append(body.model_dump())
+        await voice_queues[call_id].put(body.model_dump())
+
+    @app.get("/api/test/voice-inputs")
+    async def get_voice_inputs() -> list[dict[str, object]]:
+        return list(voice_inputs.values())[-1] if voice_inputs else []
 
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
     return app

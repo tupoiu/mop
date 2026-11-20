@@ -1,13 +1,28 @@
-// Voice mode (prototype). See specs/voice/spec.md.
-// Speech in: the browser's SpeechRecognition. Speech out: speechSynthesis.
-// The spoken part is the quick answer: the first few sentences. The rest is on screen.
+// Live voice call. See specs/voice/spec.md.
+// The server runs the call: a fast voice agent (Roylance) with text agents behind it.
+// This page is its ears and mouth. Speech in: the browser's SpeechRecognition.
+// Speech out: speechSynthesis. What is heard is posted. What to say arrives on a stream.
+
+import { showUsage } from "./ally.js";
+import { isCheckinOpen } from "./checkins.js";
+import { watchForQuestion } from "./questions.js";
+import { createSession, historyLoaded, loadSessions } from "./sessions.js";
+import { state } from "./state.js";
+import { handleTurnEvent, sseEvents } from "./stream.js";
+import { addNotice, addUserBubble, endTurn, showPending } from "./transcript.js";
 
 const Recognition =
   typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
-const MAX_SPOKEN_SENTENCES = 3;
-
-// --- Text to speak ---
+// After speech ends, the next snippet may be on its way. Wait this long to open the microphone.
+const LISTEN_DELAY_MS = 250;
+// A voice that never reports the end of its speech is stopped after this long.
+const SPEECH_BASE_MS = 4000;
+const SPEECH_MS_PER_CHAR = 120;
+// While the page still hears words, it says so this often. The server times out silent speech.
+const HEARING_REPEAT_MS = 10000;
+const LOG_LIMIT = 300;
+const DUPLEX_KEY = "mop-voice-duplex";
 
 // Markdown is for the eye. Speech gets the words only.
 export function speakable(markdown) {
@@ -17,153 +32,367 @@ export function speakable(markdown) {
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
     .replace(/[*_~|]/g, "")
-    .replace(/[ \t]+/g, " ");
+    .replace(/[ \t]+/g, " ")
+    .trim();
 }
 
-// Complete sentences at the start of `text`, and how much of it they use.
-// A full stop counts only when white space follows: "3.5" and "example.com" stay whole.
-export function leadingSentences(text) {
-  const sentences = [];
-  const boundary = /[.!?]+(?=\s)|\n+/g;
-  let used = 0;
-  for (let m = boundary.exec(text); m; m = boundary.exec(text)) {
-    const sentence = text.slice(used, boundary.lastIndex).trim();
-    if (sentence) sentences.push(sentence);
-    used = boundary.lastIndex;
+function stored(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
   }
-  return { sentences, used };
 }
 
-// Feeds streamed reply text to speechSynthesis, sentence by sentence.
-// `onIdle` runs once, when the reply has ended and the last sentence was spoken.
-function createSpeaker(onIdle) {
-  let raw = "";
-  let handed = 0;
-  let pending = 0;
-  let ended = false;
-  let cancelled = false;
+function store(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private windows may refuse. The option then lasts for the page.
+  }
+}
 
-  function settle() {
-    if (ended && pending === 0 && !cancelled) onIdle();
+// --- The call panel: state, caption, agents, log ---
+
+function createPanel() {
+  const panel = document.getElementById("voice-panel");
+  const stateLine = document.getElementById("voice-state");
+  const caption = document.getElementById("voice-caption");
+  const latency = document.getElementById("voice-latency");
+  const agents = document.getElementById("voice-agents");
+  const log = document.getElementById("voice-log-list");
+  const LABELS = {
+    connecting: "connecting…",
+    listening: "listening",
+    hearing: "hearing you…",
+    speaking: "Roylance is speaking",
+    working: "working…",
+  };
+
+  function chip(name) {
+    for (const li of agents.children) if (li.dataset.name === name) return li;
+    const li = document.createElement("li");
+    li.dataset.name = name;
+    li.textContent = name;
+    agents.appendChild(li);
+    return li;
   }
 
-  function say(sentences) {
-    for (const sentence of sentences.slice(handed, MAX_SPOKEN_SENTENCES)) {
-      pending += 1;
-      const utterance = new SpeechSynthesisUtterance(sentence);
-      utterance.onend = utterance.onerror = () => {
-        pending -= 1;
-        settle();
-      };
-      speechSynthesis.speak(utterance);
-    }
-    handed = Math.max(handed, sentences.length);
+  function addLog(event) {
+    const li = document.createElement("li");
+    li.dataset.kind = event.kind === "error" ? "error" : event.kind.startsWith("say") ? "say" : "";
+    const what = event.role && event.kind === "chat" ? event.role : event.kind;
+    li.textContent = `${event.t.toFixed(1).padStart(6)}  ${event.actor}  ${what}: ${event.text}`;
+    log.appendChild(li);
+    while (log.childElementCount > LOG_LIMIT) log.firstElementChild.remove();
+    log.scrollTop = log.scrollHeight;
   }
 
   return {
-    push(fragment) {
-      raw += fragment;
-      say(leadingSentences(speakable(raw)).sentences);
+    show() {
+      agents.innerHTML = "";
+      log.innerHTML = "";
+      caption.textContent = "";
+      latency.textContent = "";
+      panel.hidden = false;
     },
-    end() {
-      const text = speakable(raw);
-      const { sentences, used } = leadingSentences(text);
-      const tail = text.slice(used).trim();
-      say(tail ? [...sentences, tail] : sentences);
-      ended = true;
-      settle();
+    hide() {
+      panel.hidden = true;
     },
-    cancel() {
-      cancelled = true;
-      speechSynthesis.cancel();
+    setState(name) {
+      panel.dataset.state = name;
+      stateLine.textContent = LABELS[name];
+    },
+    caption(who, text) {
+      caption.dataset.who = who;
+      caption.textContent = who === "user" ? `You: ${text}` : text;
+    },
+    latency(seconds) {
+      latency.textContent = `first word ${seconds.toFixed(1)} s`;
+    },
+    trace(event) {
+      if (event.state && event.actor !== "Engine") chip(event.actor).dataset.state = event.state;
+      // A failed model call is otherwise only silence.
+      if (event.kind === "error") this.caption("error", `A model call failed: ${event.text}`);
+      addLog(event);
+    },
+    anyoneWorking() {
+      return Array.from(agents.children).some((li) => li.dataset.state === "working");
     },
   };
 }
 
 // --- Voice mode ---
 
-// `submit` sends the composer's text as a normal message. It resolves to true if it sent.
-export function watchVoice(submit) {
+export function watchVoice() {
   const button = document.getElementById("voice-toggle");
   if (!button) return;
   if (!Recognition || !("speechSynthesis" in window)) {
     button.hidden = true;
     return;
   }
-  const input = document.getElementById("composer-input");
-  let on = false;
-  let recognition = null;
-  let speaker = null;
+  const duplex = document.getElementById("voice-duplex");
+  duplex.checked = stored(DUPLEX_KEY) === "on";
+  duplex.addEventListener("change", () => store(DUPLEX_KEY, duplex.checked ? "on" : "off"));
+  const panel = createPanel();
 
-  function setState(state) {
-    button.dataset.state = state;
-    button.textContent = { off: "voice", listening: "listening…", busy: "voice on" }[state];
-    button.setAttribute("aria-pressed", String(state !== "off"));
+  // The call that is on: { id, sessionId, abort }. `id` arrives on the stream.
+  let call = null;
+  let recognition = null;
+  // The snippet being spoken: { snippet, text, chars }.
+  let speaking = null;
+  // speech_start was sent and the utterance has not been.
+  let userSpeaking = false;
+  let listenTimer = null;
+  let speechTimer = null;
+  let floorTakenAt = 0;
+  let starting = false;
+  // Input is posted one request at a time, so it arrives in order.
+  let sending = Promise.resolve();
+
+  function post(body, to = call) {
+    if (!to || !to.id) return;
+    sending = sending
+      .then(() =>
+        fetch(`/api/voice/${to.id}/input`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      )
+      .catch(() => {});
+  }
+
+  function render() {
+    button.textContent = call ? "end call" : "voice";
+    button.setAttribute("aria-pressed", String(Boolean(call)));
+    if (!call) return;
+    if (!call.id) panel.setState("connecting");
+    else if (speaking) panel.setState("speaking");
+    else if (userSpeaking) panel.setState("hearing");
+    else if (panel.anyoneWorking()) panel.setState("working");
+    else panel.setState("listening");
+  }
+
+  // --- Speech out ---
+
+  // Stop the speech. Returns the part the user heard, or null when the voice does not tell.
+  function cutSpeech() {
+    if (!speaking) return null;
+    const cut = speaking;
+    speaking = null;
+    clearTimeout(speechTimer);
+    speechSynthesis.cancel();
+    return cut.chars === null ? null : cut.text.slice(0, cut.chars).trim();
+  }
+
+  function say({ snippet, text }) {
+    // The user started to talk as this was sent. The server drops it too.
+    if (userSpeaking) return;
+    clearTimeout(listenTimer);
+    // Without headphones the microphone would hear the speech.
+    if (!duplex.checked) stopListening();
+    const utterance = new SpeechSynthesisUtterance(speakable(text));
+    const mine = { snippet, text: utterance.text, chars: null };
+    speaking = mine;
+    utterance.onboundary = (e) => {
+      mine.chars = e.charIndex;
+    };
+    const ended = () => {
+      if (speaking !== mine) return;
+      speaking = null;
+      clearTimeout(speechTimer);
+      post({ type: "spoken", snippet });
+      render();
+      listenTimer = setTimeout(listen, LISTEN_DELAY_MS);
+    };
+    utterance.onend = utterance.onerror = ended;
+    panel.caption("roylance", utterance.text);
+    speechSynthesis.speak(utterance);
+    // Some voices stall and never report the end. The call must not hang on them.
+    speechTimer = setTimeout(() => {
+      if (speaking !== mine) return;
+      speechSynthesis.cancel();
+      ended();
+    }, SPEECH_BASE_MS + utterance.text.length * SPEECH_MS_PER_CHAR);
+    render();
+  }
+
+  // The user wants the floor: by key or button, or by talking with headphones on.
+  function takeFloor() {
+    userSpeaking = true;
+    floorTakenAt = Date.now();
+    post({ type: "speech_start", text: cutSpeech() });
+    render();
+  }
+
+  // --- Speech in ---
+
+  function stopListening() {
+    if (!recognition) return;
+    const stopped = recognition;
+    recognition = null;
+    stopped.abort();
   }
 
   function listen() {
-    if (!on) return;
-    recognition = new Recognition();
-    recognition.lang = navigator.language || "en-GB";
-    recognition.interimResults = true;
-    recognition.continuous = false;
+    if (!call || !call.id || recognition) return;
+    if (speaking && !duplex.checked) return;
+    const mine = new Recognition();
+    mine.lang = navigator.language || "en-GB";
+    mine.interimResults = true;
+    mine.continuous = false;
     let heard = "";
-    let final = false;
-    recognition.onresult = (e) => {
+    mine.onresult = (e) => {
       heard = Array.from(e.results, (r) => r[0].transcript).join(" ");
-      final = e.results[e.results.length - 1].isFinal;
-      input.value = heard;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      // Words, not noise: only now is Roylance cut off.
+      if (!userSpeaking) takeFloor();
+      else if (Date.now() - floorTakenAt > HEARING_REPEAT_MS) {
+        floorTakenAt = Date.now();
+        post({ type: "speech_start", text: null });
+      }
+      panel.caption("user", heard);
     };
-    recognition.onerror = (e) => {
-      // "no-speech" and "aborted" are normal pauses. Anything else ends voice mode.
-      if (e.error !== "no-speech" && e.error !== "aborted") leave();
-    };
-    recognition.onend = () => {
-      recognition = null;
-      if (!on) return;
-      if (final && heard.trim()) {
-        setState("busy");
-        speaker = createSpeaker(listen);
-        // Nothing was sent (a check-in holds the composer): no reply will come.
-        Promise.resolve(submit()).then((sent) => {
-          if (!sent) leave();
-        });
-      } else {
-        listen();
+    mine.onerror = (e) => {
+      // "no-speech" and "aborted" are normal pauses. Anything else ends the call.
+      if (e.error !== "no-speech" && e.error !== "aborted") {
+        hangUp(`Voice call ended: speech recognition failed (${e.error}).`);
       }
     };
-    setState("listening");
-    recognition.start();
+    mine.onend = () => {
+      const current = recognition === mine;
+      if (current) recognition = null;
+      if (!call) return;
+      if (userSpeaking && (current || heard.trim())) {
+        userSpeaking = false;
+        if (heard.trim()) post({ type: "utterance", text: heard.trim() });
+        else post({ type: "speech_abandoned" });
+        render();
+      }
+      if (current) listen();
+    };
+    recognition = mine;
+    mine.start();
+    render();
   }
 
-  function leave() {
-    on = false;
-    if (recognition) recognition.abort();
-    if (speaker) speaker.cancel();
-    speaker = null;
-    setState("off");
-  }
+  // --- The call ---
 
-  button.addEventListener("click", () => {
-    if (on) {
-      leave();
+  function handle(type, data, sessionId) {
+    if (type === "call") {
+      call.id = data.call_id;
+      listen();
+    } else if (type === "say") {
+      say(data);
+    } else if (type === "trace") {
+      panel.trace(data);
+    } else if (type === "latency") {
+      panel.latency(data.seconds);
+    } else if (type === "ended") {
+      if (call) addNotice(data.reason);
+    } else if (state.activeSessionId !== sessionId) {
+      // The chat's turn is drawn only in its own chat.
+    } else if (type === "user_message") {
+      addUserBubble(data.text);
+      showPending();
+    } else if (type === "done") {
+      endTurn();
+      showUsage(data.usage);
+      loadSessions().catch(() => {});
+      if (data.question_pending) watchForQuestion(sessionId);
+      // A reply just ended: a check-in may be due.
+      document.dispatchEvent(new CustomEvent("mop:turn-end", { detail: sessionId }));
     } else {
-      on = true;
+      handleTurnEvent(type, data);
+      if (type === "error") endTurn();
+    }
+    render();
+  }
+
+  async function start() {
+    // An open check-in holds the chat until it is acknowledged.
+    if (isCheckinOpen() || starting) return;
+    starting = true;
+    try {
+      if (!state.activeSessionId) await createSession();
+      await historyLoaded();
+    } finally {
+      starting = false;
+    }
+    const sessionId = state.activeSessionId;
+    const mine = { id: null, sessionId, abort: new AbortController() };
+    call = mine;
+    panel.show();
+    render();
+    try {
+      const resp = await fetch(`/api/sessions/${sessionId}/voice`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ web_search: state.web.search, web_fetch: state.web.fetch }),
+        signal: mine.abort.signal,
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      for await (const { type, data } of sseEvents(resp.body)) {
+        if (call !== mine) break;
+        handle(type, data, sessionId);
+        if (type === "ended") break;
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") addNotice(`Voice call error: ${err.message}`, { error: true });
+    } finally {
+      if (call === mine) hangUp();
+    }
+  }
+
+  function hangUp(notice) {
+    if (!call) return;
+    const ended = call;
+    call = null;
+    post({ type: "hangup" }, ended);
+    // The stream is closed after the hang-up is sent.
+    sending.then(() => ended.abort.abort());
+    clearTimeout(listenTimer);
+    stopListening();
+    cutSpeech();
+    userSpeaking = false;
+    panel.hide();
+    if (state.activeSessionId === ended.sessionId) endTurn();
+    if (notice) addNotice(notice, { error: true });
+    render();
+  }
+
+  button.addEventListener("click", () => (call ? hangUp() : start()));
+  document.getElementById("voice-interrupt").addEventListener("click", () => {
+    if (!speaking) return;
+    takeFloor();
+    listen();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!call) return;
+    if (e.key === "Escape") hangUp();
+    const typing =
+      e.target instanceof HTMLElement &&
+      e.target.closest("input:not([type=checkbox]), textarea, [contenteditable]");
+    if (e.key === " " && !typing) {
+      // Space belongs to the call. It must not press a focused button and hang up.
+      e.preventDefault();
+      if (!speaking) return;
+      takeFloor();
       listen();
     }
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && on) leave();
+  document.addEventListener("mop:checkin-open", () => {
+    hangUp("Voice call ended: the check-in needs an answer first.");
   });
-  document.addEventListener("mop:assistant-text", (e) => {
-    if (on && speaker) speaker.push(e.detail);
+  // A focused button is pressed on keyup. The call keeps Space for itself.
+  document.addEventListener("keyup", (e) => {
+    if (call && e.key === " " && e.target instanceof HTMLButtonElement) e.preventDefault();
   });
-  document.addEventListener("mop:turn-end", () => {
-    if (!on || !speaker) return;
-    const done = speaker;
-    speaker = null;
-    done.end();
+  // The call belongs to one chat. Leaving the chat ends it.
+  document.addEventListener("mop:active-session", () => {
+    if (call && state.activeSessionId !== call.sessionId) hangUp();
   });
-  setState("off");
+  render();
 }

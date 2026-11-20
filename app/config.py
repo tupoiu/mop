@@ -34,6 +34,12 @@ class Settings:
     # A text file sent as the system prompt of every chat turn. None sends no system prompt.
     system_prompt_file: Path | None = None
     marked_questions: bool = False
+    # The model for the voice agent and the fast text agents of a voice call.
+    voice_fast_model: str = "claude-haiku-4-5-20251001"
+    # Whether a reporter curates the report store during a voice call.
+    voice_reporter: bool = True
+    # The model of the voice call's reporter.
+    voice_reporter_model: str = "claude-haiku-4-5-20251001"
 
 
 def _env(name: str) -> str:
@@ -97,4 +103,9 @@ def load_settings() -> Settings:
         if (prompt_file := _env("SYSTEM_PROMPT_FILE"))
         else None,
         marked_questions=_env_switch("MARKED_QUESTIONS", default=False),
+        voice_fast_model=_env_or_default("VOICE_FAST_MODEL", _DEFAULT_SUMMARY_MODELS[backend]),
+        voice_reporter=_env_switch("VOICE_REPORTER", default=True),
+        voice_reporter_model=_env_or_default(
+            "VOICE_REPORTER_MODEL", _DEFAULT_SUMMARY_MODELS[backend]
+        ),
     )

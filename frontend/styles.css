@@ -676,15 +676,93 @@ button:hover { filter: brightness(1.1); }
   .search-hit { animation: none; }
 }
 
-/* Voice mode (prototype). Red while the microphone is open. */
-#voice-toggle[data-state="listening"] {
+/* Voice call. The button is red while a call is on. */
+#voice-toggle[aria-pressed="true"] {
   color: #ff8a8a;
   border-color: #b24a4a;
 }
 
-#voice-toggle[data-state="busy"] {
-  color: var(--match-exact);
+.voice-panel {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 12px;
 }
+
+.voice-panel[hidden] { display: none; }
+
+.voice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.voice-state { font-weight: 600; }
+.voice-panel[data-state="listening"] .voice-state { color: #ff8a8a; }
+.voice-panel[data-state="hearing"] .voice-state { color: var(--match-close); }
+.voice-panel[data-state="speaking"] .voice-state { color: var(--match-exact); }
+
+.voice-latency {
+  flex: 1;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.voice-option {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.voice-caption {
+  margin: 6px 0;
+  min-height: 1.4em;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.voice-caption[data-who="user"] { color: var(--muted); }
+.voice-caption[data-who="error"] { color: #ff8a8a; font-size: 12px; }
+
+.voice-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.voice-agents li {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.voice-agents li[data-state="working"] {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.voice-log { margin-top: 6px; color: var(--muted); }
+.voice-log summary { cursor: pointer; }
+
+.voice-log ol {
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 30vh;
+  overflow-y: auto;
+  list-style: none;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.voice-log li { padding: 1px 0; overflow-wrap: anywhere; }
+.voice-log li[data-kind="error"] { color: #ff8a8a; }
+.voice-log li[data-kind="say"] { color: var(--text); }
 
 /* Ally check-in: a question above the composer. Send waits for the button. */
 .checkin {

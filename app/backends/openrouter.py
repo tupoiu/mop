@@ -124,7 +124,12 @@ def _shorten_strings(value: Any) -> Any:
 def _shorten_output(output: str) -> str:
     if len(output) <= _REPLAY_RESULT_CHARS:
         return output
-    return output[:_REPLAY_RESULT_CHARS] + "\n[truncated in history]"
+    # A bare "truncated" made the model think it never read the rest. It then took back
+    # facts it had quoted correctly.
+    return output[:_REPLAY_RESULT_CHARS] + (
+        f"\n[Shortened in this replay. The tool returned {len(output):,} characters, "
+        "and you read all of them in that turn. Run the tool again to see the rest.]"
+    )
 
 
 def _tool_exchange(
@@ -469,8 +474,13 @@ class OpenRouterBackend:
             yield ToolResult(tool_use_id=call.id, output=output, is_error=is_error)
             messages.append(_ToolMessage(role="tool", tool_call_id=call.id, content=output))
 
-    async def complete(self, settings: Settings, *, prompt: str, model: str) -> str:
-        return await self._reply_text(settings, model, [_ChatMessage(role="user", content=prompt)])
+    async def complete(
+        self, settings: Settings, *, prompt: str, model: str, system: str | None = None
+    ) -> str:
+        messages = [_ChatMessage(role="user", content=prompt)]
+        if system:
+            messages.insert(0, _ChatMessage(role="system", content=system))
+        return await self._reply_text(settings, model, messages)
 
     async def ask_fork(
         self,
@@ -495,7 +505,11 @@ class OpenRouterBackend:
                 headers=self._headers(settings),
                 json={"model": model, "messages": list(messages)},
             )
-            response.raise_for_status()
+            if response.status_code >= 400:
+                # The body says why: a guardrail, a bad model slug, no credit.
+                raise RuntimeError(
+                    f"OpenRouter returned {response.status_code}: {response.text[:500]}"
+                )
             payload = response.json()
         choices = payload.get("choices") or []
         if not choices:

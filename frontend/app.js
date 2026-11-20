@@ -74,7 +74,7 @@ async function init() {
   watchSidebarToggle();
   watchPalette();
   watchChatKeys();
-  watchVoice(submitComposer);
+  watchVoice();
   watchCheckins();
   await loadSessions();
   await loadModelLine();

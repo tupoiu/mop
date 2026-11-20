@@ -576,7 +576,8 @@ def test_replay_shortens_long_arguments_and_results() -> None:
         "parts": [{"body": "[2001 characters omitted from history]"}, "short"],
     }
     result = messages[2]
-    assert result["content"] == "z" * 4_000 + "\n[truncated in history]"
+    assert result["content"].startswith("z" * 4_000 + "\n[Shortened in this replay.")
+    assert "returned 5,000 characters, and you read all of them" in result["content"]
 
 
 def test_replay_keeps_arguments_and_results_at_the_limit() -> None:

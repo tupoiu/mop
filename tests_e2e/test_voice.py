@@ -1,37 +1,56 @@
-"""Voice mode, with the browser's speech APIs replaced by fakes.
+"""The voice call's page side, with the browser's speech APIs replaced by fakes.
 
-Headless Chromium has no microphone and no voices. The fakes let the wiring be
-tested: what is sent, what is spoken, and when the microphone reopens.
+Headless Chromium has no microphone and no voices. The stub backend runs a scripted
+call. The fakes let the wiring be tested: what is posted, what is spoken, and when
+the microphone is open.
 """
+
+import json
+import time
+import urllib.request
+from collections.abc import Callable
 
 from playwright.sync_api import Page, expect
 
 # The fake recogniser "hears" the next queued phrase shortly after start().
+# The fake voice speaks for 10 ms, or until `__releaseSpeech()` while `__holdSpeech` is set.
 _FAKE_SPEECH = """
 window.__heard = [];
 window.__spoken = [];
 window.__micStarts = 0;
+window.__micOpen = false;
+window.__cancels = 0;
+window.__holdSpeech = false;
+window.__pending = null;
 class FakeRecognition {
   start() {
     window.__micStarts += 1;
+    window.__micOpen = true;
+    window.__mic = this;
     const phrase = window.__heard.shift();
+    if (phrase === undefined) return;
+    // A silent room leaves the recogniser open. A phrase ends it.
     setTimeout(() => {
-      if (phrase !== undefined) {
-        const result = [{ transcript: phrase }];
-        result.isFinal = true;
-        this.onresult({ results: [result] });
-      }
-      // No phrase queued: the recogniser stays open, as a silent room would leave it.
-      if (phrase !== undefined) this.onend();
+      const result = [{ transcript: phrase }];
+      result.isFinal = true;
+      this.onresult({ results: [result] });
+      window.__micOpen = false;
+      this.onend();
     }, 20);
   }
-  abort() { this.onend(); }
+  abort() { window.__micOpen = false; this.onend(); }
 }
 window.SpeechRecognition = window.webkitSpeechRecognition = FakeRecognition;
 window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+window.__releaseSpeech = () => { const u = window.__pending; window.__pending = null; u.onend(); };
 Object.defineProperty(window, "speechSynthesis", { value: {
-  speak(u) { window.__spoken.push(u.text); setTimeout(() => u.onend(), 10); },
-  cancel() {},
+  speak(u) {
+    window.__spoken.push({ text: u.text, micOpen: window.__micOpen });
+    window.__pending = u;
+    if (window.__holdSpeech) u.onboundary({ charIndex: 6 });
+    else setTimeout(window.__releaseSpeech, 10);
+  },
+  cancel() { window.__cancels += 1; window.__pending = null; },
 }});
 """
 
@@ -42,61 +61,181 @@ def _open(page: Page, stub_url: str) -> None:
     page.locator("#session-list li").first.click()
 
 
-def test_spoken_message_is_sent_and_the_reply_is_spoken(page: Page, stub_url: str) -> None:
+def _inputs(stub_url: str) -> list[dict[str, object]]:
+    with urllib.request.urlopen(f"{stub_url}/api/test/voice-inputs") as response:
+        return list(json.loads(response.read()))
+
+
+def _wait_equal(read: Callable[[], object], want: object) -> None:
+    """Poll until the server has what the page posted."""
+    deadline = time.monotonic() + 5.0
+    while read() != want and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert read() == want
+
+
+def _types(stub_url: str) -> list[object]:
+    return [body["type"] for body in _inputs(stub_url)]
+
+
+def test_a_spoken_question_is_answered_aloud_and_on_screen(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     page.evaluate("() => window.__heard.push('what is the tide doing')")
 
     voice = page.locator("#voice-toggle")
     expect(voice).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("#voice-panel")).to_be_hidden()
     voice.click()
+    expect(voice).to_have_text("end call")
+    expect(page.locator("#voice-panel")).to_be_visible()
 
+    # Roylance speaks twice: at once, then when the chat's reply is in.
+    page.wait_for_function("() => window.__spoken.length === 2")
+    spoken = page.evaluate("() => window.__spoken")
+    # Markdown marks are not read aloud. The microphone is closed during speech.
+    assert [s["text"] for s in spoken] == ["Let me look.", "Hello world. The rest is on screen."]
+    assert [s["micOpen"] for s in spoken] == [False, False]
+
+    # The chat's own turn is drawn like a typed message.
     expect(page.locator(".bubble.user")).to_have_text(["what is the tide doing"])
     expect(page.locator(".bubble.assistant")).to_have_text(["Hello", "world"])
-    # The stub replies "Hello " then, after a tool call, "world".
-    page.wait_for_function("() => window.__spoken.length > 0")
-    assert page.evaluate("() => window.__spoken.join(' ')") == "Hello world"
 
-    # After speaking, the microphone opens again and waits.
-    page.wait_for_function("() => window.__micStarts === 2")
-    expect(voice).to_have_attribute("data-state", "listening")
-    expect(page.locator(".bubble.user")).to_have_count(1)
+    # What the page heard and said reaches the server, in order.
+    page.wait_for_function("() => window.__micOpen")
+    assert _inputs(stub_url) == [
+        {"type": "speech_start", "text": None, "snippet": None},
+        {"type": "utterance", "text": "what is the tide doing", "snippet": None},
+        {"type": "spoken", "text": None, "snippet": "S1"},
+        {"type": "spoken", "text": None, "snippet": "S2"},
+    ]
+
+    # The panel shows the call: state, caption, the agents still on it, the log.
+    expect(page.locator("#voice-state")).to_have_text("listening")
+    expect(page.locator("#voice-caption")).to_have_text("Hello world. The rest is on screen.")
+    expect(page.locator("#voice-latency")).to_have_text("first word 0.4 s")
+    expect(page.locator("#voice-agents li")).to_have_text(["Roylance", "TA1(F)", "Chat", "Summary"])
+    expect(page.locator("#voice-log-list li")).to_have_count(7)
 
 
-def test_escape_leaves_voice_mode(page: Page, stub_url: str) -> None:
+def test_escape_hangs_up(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     voice = page.locator("#voice-toggle")
     voice.click()
-    expect(voice).to_have_attribute("data-state", "listening")
+    expect(page.locator("#voice-state")).to_have_text("listening")
 
     page.keyboard.press("Escape")
     expect(voice).to_have_attribute("aria-pressed", "false")
     expect(voice).to_have_text("voice")
+    expect(page.locator("#voice-panel")).to_be_hidden()
+    page.wait_for_function("() => !window.__micOpen")
+    _wait_equal(lambda: _types(stub_url), ["hangup"])
+
+
+def test_space_cuts_roylance_off_and_opens_the_microphone(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    page.evaluate(
+        "() => { window.__heard.push('what is the tide doing'); window.__holdSpeech = true; }"
+    )
+    page.locator("#voice-toggle").click()
+    page.wait_for_function("() => window.__spoken.length === 1")
+    expect(page.locator("#voice-state")).to_have_text("Roylance is speaking")
+    assert page.evaluate("() => window.__micOpen") is False
+    starts = page.evaluate("() => window.__micStarts")
+
+    # Focus is still on the voice button. Space must interrupt, not press the button.
+    page.evaluate("() => window.__heard.push('never mind')")
+    expect(page.locator("#voice-toggle")).to_be_focused()
+    page.keyboard.press("Space")
+    expect(page.locator("#voice-toggle")).to_have_text("end call")
+
+    page.wait_for_function("() => window.__cancels === 1")
+    page.wait_for_function(f"() => window.__micStarts === {starts + 1}")
+    # The server learns what the user heard, then what they said. S1 never ended.
+    _wait_equal(
+        lambda: _inputs(stub_url)[2:],
+        [
+            {"type": "speech_start", "text": "Let me", "snippet": None},
+            {"type": "utterance", "text": "never mind", "snippet": None},
+        ],
+    )
+
+
+def test_with_headphones_talking_cuts_roylance_off(page: Page, stub_url: str) -> None:
+    page.add_init_script("localStorage.setItem('mop-voice-duplex', 'on')")
+    _open(page, stub_url)
+    page.evaluate(
+        "() => { window.__heard.push('what is the tide doing'); window.__holdSpeech = true; }"
+    )
+    page.locator("#voice-toggle").click()
+    page.wait_for_function("() => window.__spoken.length === 1")
+    # The microphone stays open while Roylance speaks.
+    assert page.evaluate("() => window.__spoken[0].micOpen") is True
+
+    # The user talks over it: the open recogniser hears words.
+    page.evaluate(
+        """() => {
+            const result = [{ transcript: "stop there" }];
+            result.isFinal = true;
+            window.__mic.onresult({ results: [result] });
+            window.__micOpen = false;
+            window.__mic.onend();
+        }"""
+    )
+    page.wait_for_function("() => window.__cancels === 1")
+    _wait_equal(
+        lambda: _inputs(stub_url)[2:],
+        [
+            {"type": "speech_start", "text": "Let me", "snippet": None},
+            {"type": "utterance", "text": "stop there", "snippet": None},
+        ],
+    )
+
+
+def test_a_voice_that_never_ends_its_speech_does_not_hang_the_call(
+    page: Page, stub_url: str
+) -> None:
+    _open(page, stub_url)
+    # The fake voice holds its speech and never reports the end.
+    page.evaluate(
+        "() => { window.__heard.push('what is the tide doing'); window.__holdSpeech = true; }"
+    )
+    page.locator("#voice-toggle").click()
+    page.wait_for_function("() => window.__spoken.length === 1")
+    # The page gives up on the stalled voice, reports the snippet, and the call goes on.
+    page.wait_for_function("() => window.__spoken.length === 2", timeout=15_000)
+    assert _types(stub_url)[:3] == ["speech_start", "utterance", "spoken"]
+    assert page.evaluate("() => window.__cancels") >= 1
+
+
+def test_leaving_the_chat_ends_the_call(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    voice = page.locator("#voice-toggle")
+    voice.click()
+    expect(page.locator("#voice-state")).to_have_text("listening")
+    page.locator("#session-list li").nth(1).click()
+    expect(voice).to_have_text("voice")
+    _wait_equal(lambda: _types(stub_url), ["hangup"])
 
 
 def test_voice_button_is_hidden_without_speech_recognition(page: Page, stub_url: str) -> None:
-    page.add_init_script(
-        "delete window.webkitSpeechRecognition; delete window.SpeechRecognition;"
-    )
+    page.add_init_script("delete window.webkitSpeechRecognition; delete window.SpeechRecognition;")
     page.goto(f"{stub_url}/")
     expect(page.locator("#session-list li").first).to_be_visible()
     expect(page.locator("#voice-toggle")).to_be_hidden()
 
 
-def test_only_the_quick_answer_is_spoken(page: Page, stub_url: str) -> None:
-    """Sentence splitting and the three-sentence limit, on the module's own functions."""
+def test_markdown_is_not_read_aloud(page: Page, stub_url: str) -> None:
     page.goto(f"{stub_url}/")
     result = page.evaluate(
         """async () => {
             const voice = await import("./voice.js");
-            const text = voice.speakable(
+            return voice.speakable(
                 "**Pi** is about 3.14. See [the docs](https://example.com/a.b).\\n\\n" +
-                "```js\\nlet x = 1.5;\\n```\\n- First point! And a tail"
+                "```js\\nlet x = 1.5;\\n```\\n- First point!"
             );
-            return voice.leadingSentences(text);
         }"""
     )
-    assert result["sentences"] == [
-        "Pi is about 3.14.",
-        "See the docs.",
-        "First point!",
-    ]
+    assert result.startswith("Pi is about 3.14. See the docs.")
+    assert result.endswith("First point!")
+    assert not set("*`[]#") & set(result)
+    assert "let x" not in result

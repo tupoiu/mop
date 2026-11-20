@@ -92,6 +92,8 @@ extend_exclude = ["cities-project", "\\.claude"]
 [tool.deptry.per_rule_ignores]
 # The debug scripts are dev tooling.
 DEP004 = ["playwright"]
+# scripts/record_voice_call.py gets its speech tools with `uv run --with`.
+DEP001 = ["piper", "faster_whisper", "imageio_ffmpeg", "numpy"]
 
 [tool.vulture]
 paths = ["app"]
@@ -112,6 +114,13 @@ ignore_names = [
     "tool_calls",
     "tool_call_id",
     "PARTLY",
+    # The voice engine's tests wait on it.
+    "settle",
+    # html.parser calls these on a subclass.
+    "handle_starttag",
+    "handle_endtag",
+    "handle_data",
+    "attrs",
 ]
 
 [tool.mypy]
@@ -187,8 +196,9 @@ type = "layers"
 containers = ["app"]
 layers = [
     "main",
+    "voice_routes",
     "block_routes | checkin_routes | question_routes | agent",
-    "ally",
+    "ally | voice",
     "backends",
     "tools",
     "sqlite_dal | config",
