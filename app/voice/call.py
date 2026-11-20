@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 HISTORY_CHARS = 24_000
 HISTORY_MESSAGE_CHARS = 2_000
 # Speech length is a guess until the browser says the speech ended.
-SPEECH_CHARS_PER_SECOND = 15.0
+SPEECH_CHARS_PER_SECOND = 19.0
 # If the browser never says so, the speech is over after the guess plus this.
 SPEECH_GRACE_SECONDS = 4.0
 

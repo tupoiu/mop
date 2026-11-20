@@ -19,6 +19,8 @@ const LISTEN_DELAY_MS = 250;
 // A voice that never reports the end of its speech is stopped after this long.
 const SPEECH_BASE_MS = 4000;
 const SPEECH_MS_PER_CHAR = 120;
+// Default voices talk at about 150 words a minute. People talk at 170 to 210.
+const SPEECH_RATE = 1.3;
 // While the page still hears words, it says so this often. The server times out silent speech.
 const HEARING_REPEAT_MS = 10000;
 const LOG_LIMIT = 300;
@@ -194,6 +196,7 @@ export function watchVoice() {
     // Without headphones the microphone would hear the speech.
     if (!duplex.checked) stopListening();
     const utterance = new SpeechSynthesisUtterance(speakable(text));
+    utterance.rate = SPEECH_RATE;
     const mine = { snippet, text: utterance.text, chars: null };
     speaking = mine;
     utterance.onboundary = (e) => {

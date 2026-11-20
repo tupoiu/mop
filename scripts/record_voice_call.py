@@ -40,12 +40,14 @@ from typing import Any
 import imageio_ffmpeg
 import numpy as np
 from faster_whisper import WhisperModel
-from piper import PiperVoice
+from piper import PiperVoice, SynthesisConfig
 from playwright.async_api import Page, async_playwright
 
 VOICES = Path(__file__).resolve().parent.parent / "research/voice/roylance_mockup/voices"
 USER_VOICE = "en_US-amy-medium"
 ROYLANCE_VOICE = "en_GB-alan-medium"
+# Piper's default is about 155 words a minute. 0.75 gives about 195, as people talk.
+SPEECH = SynthesisConfig(length_scale=0.75)
 SIZE = {"width": 1280, "height": 800}
 # The call is quiet when nobody speaks and no agent works for this long.
 QUIET_SECONDS = 4.0
@@ -191,7 +193,7 @@ class Recorder:
         voice = self.user_voice if who == "user" else self.roylance_voice
         path = self.out / "clips" / f"{len(self.clips):03d}_{who}.wav"
         with wave.open(str(path), "wb") as wav:
-            voice.synthesize_wav(text, wav)
+            voice.synthesize_wav(text, wav, syn_config=SPEECH)
         with wave.open(str(path)) as wav:
             seconds = wav.getnframes() / wav.getframerate()
         clip = Clip(len(self.clips), who, text, path, round(seconds, 2))
