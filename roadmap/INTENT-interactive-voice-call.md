@@ -83,3 +83,9 @@ I think that the store should CONTAIN all the reports which have every been made
 In the long term, I want this voice mode to be able to be used to rapidly iterate on prototypes of software (relevant to the "contraption" idea). This means that some of the things I say might be quite complex or detailed, and those things SHOULD be passed on directly to a long lasting agent. It's possible that the right way of doing this is switching between a "conversational" mode, and a "prototyping" or "interview" mode. The interview should mostly be about listening to the feedback from the user, and showing them the updated prototype, as well as forwarding explanations from the agent which updated the prototype.
 
 
+
+### Testing with weak models
+
+I think in general, a lot of the problems that we have will be abated when we have smarter models, or hidden. So testing with bad models can show problems that still exist with fast models but would be papered over.
+
+**Claude's reading of the above:** keep cheap, weak models in the test runs on purpose. They expose design faults (repeated speech, false contradictions, lost facts) that a smarter model would hide but not remove.
