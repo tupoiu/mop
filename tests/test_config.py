@@ -33,7 +33,7 @@ def test_load_settings_with_required_vars(monkeypatch):
     assert settings.conversations_db_path == Path("conversations.db")
     assert settings.anthropic_model is None
     assert settings.ally_late_window == "21:30-05:00"
-    assert settings.ally_summary_model == "claude-haiku-4-5-20251001"
+    assert settings.ally_summary_model == "claude-haiku-5-5"
 
 
 def test_load_settings_with_optional_overrides(monkeypatch):
@@ -69,7 +69,7 @@ def test_load_settings_ally_blank_falls_back_to_default(monkeypatch):
     settings = load_settings()
 
     assert settings.ally_late_window == "21:30-05:00"
-    assert settings.ally_summary_model == "claude-haiku-4-5-20251001"
+    assert settings.ally_summary_model == "claude-haiku-5-5"
 
 
 def test_load_settings_missing_api_key_raises(monkeypatch):
@@ -94,7 +94,7 @@ def test_default_backend_is_claude_code(monkeypatch):
     settings = load_settings()
 
     assert settings.agent_backend == "claude_code"
-    assert settings.ally_summary_model == "claude-haiku-4-5-20251001"
+    assert settings.ally_summary_model == "claude-haiku-5-5"
 
 
 def test_openrouter_backend_defaults(monkeypatch):
@@ -109,7 +109,7 @@ def test_openrouter_backend_defaults(monkeypatch):
     assert settings.openrouter_model == "anthropic/claude-sonnet-4.5"
     assert settings.openrouter_base_url == "https://openrouter.ai/api/v1"
     # The side-model follows the selected backend's model naming.
-    assert settings.ally_summary_model == "anthropic/claude-haiku-4.5"
+    assert settings.ally_summary_model == "anthropic/claude-haiku-5.5"
 
 
 def test_openrouter_backend_overrides(monkeypatch):
@@ -203,8 +203,8 @@ def test_the_voice_reporter_has_its_own_model(monkeypatch):
     monkeypatch.setenv("AGENT_BACKEND", "openrouter")
     monkeypatch.setenv("OPENROUTER_API_KEY", "key")
 
-    assert load_settings().voice_reporter_model == "anthropic/claude-haiku-4.5"
-    assert load_settings().voice_fast_model == "anthropic/claude-haiku-4.5"
+    assert load_settings().voice_reporter_model == "anthropic/claude-haiku-5.5"
+    assert load_settings().voice_fast_model == "anthropic/claude-haiku-5.5"
 
     monkeypatch.setenv("VOICE_REPORTER_MODEL", "some/model")
     assert load_settings().voice_reporter_model == "some/model"

@@ -74,8 +74,8 @@ async def test_model_round_trip_and_reset(tmp_path: Path) -> None:
 def test_with_model_changes_only_the_chat_model(tmp_path: Path) -> None:
     base = _settings(tmp_path / "t.db")
 
-    claude = ClaudeCodeBackend().with_model(base, "claude-haiku-4-5")
-    assert claude.anthropic_model == "claude-haiku-4-5"
+    claude = ClaudeCodeBackend().with_model(base, "claude-haiku-5-5")
+    assert claude.anthropic_model == "claude-haiku-5-5"
     assert claude.openrouter_model == base.openrouter_model
 
     router = OpenRouterBackend().with_model(base, "x/y:free")

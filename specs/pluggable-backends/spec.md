@@ -108,8 +108,8 @@ A chat can run on its own model. The backend stays global.
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | |
 
 `ANTHROPIC_API_KEY` is required only by the `claude_code` backend. The ally
-summary model defaults per backend (`claude-haiku-4-5-20251001` /
-`anthropic/claude-haiku-4.5`).
+summary model defaults per backend (`claude-haiku-5-5` /
+`anthropic/claude-haiku-5.5`).
 
 ## Verification
 

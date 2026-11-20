@@ -182,7 +182,7 @@ async def test_free_text_is_marked_by_the_side_model(
     assert (body["verdict"], body["feedback"]) == ("partly", "Half right.")
     assert body["answer"] == _FREE.answer
     [(prompt, model)] = calls
-    assert model == "claude-haiku-4-5-20251001"
+    assert model == "claude-haiku-5-5"
     assert "it pauses" in prompt
 
 

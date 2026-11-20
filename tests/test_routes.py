@@ -131,7 +131,7 @@ async def test_get_model_reports_backend_and_models(client: httpx.AsyncClient) -
     assert body["backend"] == "claude_code"
     # ANTHROPIC_MODEL is unset in this fixture, so the SDK picks the model.
     assert body["model"] == "CLI default"
-    assert body["ally_model"] == "claude-haiku-4-5-20251001"
+    assert body["ally_model"] == "claude-haiku-5-5"
 
 
 # ---------------------------------------------------------------------------

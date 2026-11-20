@@ -11,8 +11,8 @@ DEFAULT_BACKEND: BackendName = "claude_code"
 BACKEND_NAMES: tuple[BackendName, ...] = get_args(BackendName)
 
 _DEFAULT_SUMMARY_MODELS: dict[BackendName, str] = {
-    "claude_code": "claude-haiku-4-5-20251001",
-    "openrouter": "anthropic/claude-haiku-4.5",
+    "claude_code": "claude-haiku-5-5",
+    "openrouter": "anthropic/claude-haiku-5.5",
 }
 
 
@@ -21,7 +21,7 @@ class Settings:
     conversations_db_path: Path
     anthropic_model: str | None
     ally_late_window: str = "21:30-05:00"
-    ally_summary_model: str = "claude-haiku-4-5-20251001"
+    ally_summary_model: str = "claude-haiku-5-5"
     agent_backend: BackendName = DEFAULT_BACKEND
     # Kept out of the repr, so logging a Settings object cannot leak it.
     openrouter_api_key: str = field(default="", repr=False)
@@ -35,11 +35,11 @@ class Settings:
     system_prompt_file: Path | None = None
     marked_questions: bool = False
     # The model for the voice agent and the fast text agents of a voice call.
-    voice_fast_model: str = "claude-haiku-4-5-20251001"
+    voice_fast_model: str = "claude-haiku-5-5"
     # Whether a reporter curates the report store during a voice call.
     voice_reporter: bool = True
     # The model of the voice call's reporter.
-    voice_reporter_model: str = "claude-haiku-4-5-20251001"
+    voice_reporter_model: str = "claude-haiku-5-5"
 
 
 def _env(name: str) -> str:

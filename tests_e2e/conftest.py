@@ -176,7 +176,7 @@ def _build_stub_app() -> FastAPI:
         return _ModelRow(
             backend="claude_code",
             model="claude-opus-5",
-            ally_model="claude-haiku-4-5-20251001",
+            ally_model="claude-haiku-5-5",
         )
 
     @app.get("/api/sessions")

@@ -50,7 +50,7 @@
 - **Selected Approach**: Call `claude_agent_sdk.query()` with `ClaudeAgentOptions(model=<haiku>)`, no tools, no `resume`.
 - **Rationale**: Already a project dependency and the single tested model path; avoids introducing the raw Anthropic SDK/HTTP client.
 - **Trade-offs**: Slightly heavier than a bare messages call, but consistency and testability win.
-- **Follow-up**: Model id defaults to `claude-haiku-4-5-20251001` (Haiku 4.5), overridable via `ALLY_SUMMARY_MODEL`.
+- **Follow-up**: Model id defaults to `claude-haiku-5-5` (Haiku 5.5), overridable via `ALLY_SUMMARY_MODEL`.
 
 ### Decision: Config reads raw strings; `ally.py` owns domain parsing
 - **Context**: `app/config.py` is a pure env reader; late-window parsing with fallback is domain logic.
@@ -72,4 +72,4 @@
 ## References
 - `app/agent.py`, `app/events.py`, `app/main.py`, `app/config.py`, `app/db.py` — existing streaming/turn/persistence patterns this design extends.
 - Python `zoneinfo` (stdlib, 3.9+) — Europe/London BST/GMT handling.
-- Haiku 4.5 model id `claude-haiku-4-5-20251001` — default side model.
+- Haiku 5.5 model id `claude-haiku-5-5` — default side model.

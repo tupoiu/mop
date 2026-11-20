@@ -81,7 +81,7 @@ graph TB
 |-------|------------------|-----------------|-------|
 | Frontend / CLI | Vanilla JS (existing) | Render sidebar panel; handle two new SSE event kinds | No new deps |
 | Backend / Services | Python 3.11, `app/ally.py` (new) | Metrics, UK time, late-window, side-model analysis | Pure functions + one async analyze |
-| Model | `claude-agent-sdk` `query()` (>=0.1.80, existing) | One-shot side-model call (Haiku) for topic+class | Default model `claude-haiku-4-5-20251001` |
+| Model | `claude-agent-sdk` `query()` (>=0.1.80, existing) | One-shot side-model call (Haiku) for topic+class | Default model `claude-haiku-5-5` |
 | Data / Storage | SQLite via `app/db.py` (existing) | Read messages for metrics/transcript | Read-only; no schema change |
 | Infrastructure / Runtime | `zoneinfo` (stdlib) | Europe/London BST/GMT time | No `tzdata` dep on Linux |
 
@@ -98,7 +98,7 @@ app/
 
 ### Modified Files
 - `app/events.py` — add `AllyMetricsEvent` and `AllySummaryEvent` frozen dataclasses; extend the `SSEEvent` union. (`serialize()` needs no change — neither event has `message_ord`, so no `id:` line.)
-- `app/config.py` — add `ally_late_window: str` (default `"21:30-05:00"`) and `ally_summary_model: str` (default `claude-haiku-4-5-20251001`) to `Settings`; read `ALLY_LATE_WINDOW` / `ALLY_SUMMARY_MODEL` in `load_settings()`.
+- `app/config.py` — add `ally_late_window: str` (default `"21:30-05:00"`) and `ally_summary_model: str` (default `claude-haiku-5-5`) to `Settings`; read `ALLY_LATE_WINDOW` / `ALLY_SUMMARY_MODEL` in `load_settings()`.
 - `app/agent.py` — in `stream_turn`: read messages, yield `ally.metrics_event(...)` first; launch `asyncio.create_task(ally.analyze(...))`; on `ResultMessage`, await analysis (timeout-guarded), recompute metrics over the updated history, yield `ally.summary_event(...)`, then `DoneEvent`; cancel the analysis task on the error/early-exit paths.
 - `frontend/index.html` — add the panel markup inside `<aside class="sidebar">` (e.g. an `#ally-panel` block with topic, class, time, length, and warning-sign elements).
 - `frontend/app.js` — handle `ally_metrics` and `ally_summary` in `streamTurn`; render/update `#ally-panel`; reset to neutral empty state in `selectSession` and the new-chat handler.
@@ -275,7 +275,7 @@ SSEEvent = Union[TextEvent, ToolCallEvent, ToolResultEvent,
 
 ### Config — `app/config.py` additions
 - `Settings.ally_late_window: str` (raw `ALLY_LATE_WINDOW`, default `"21:30-05:00"`).
-- `Settings.ally_summary_model: str` (raw `ALLY_SUMMARY_MODEL`, default `"claude-haiku-4-5-20251001"`).
+- `Settings.ally_summary_model: str` (raw `ALLY_SUMMARY_MODEL`, default `"claude-haiku-5-5"`).
 - `load_settings()` reads/strips both with the documented defaults; parsing/validation of the window is deferred to `ally.parse_late_window` (R7.2).
 
 ### UI — Ally Panel (`frontend`)
