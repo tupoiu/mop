@@ -1,5 +1,7 @@
 # Live voice mode
 
+Read the intent (`roadmap/INTENT-interactive-voice-call.md`) before editing this spec.
+
 Talk to mop and get a spoken answer in about a second, while the chat's own model works
 on the full answer. Source: `roadmap/INTENT-interactive-voice-call.md` and ROADMAP,
 "Responsive voice control". The engine was prototyped in `research/voice/roylance_mockup`.
@@ -138,6 +140,9 @@ Chrome's `SpeechRecognition` sends the audio to Google for recognition. Speech o
   support Firefox, and may allow barge-in without headphones.
 - The chat is not marked busy during Chat's turn. A typed message then gets "still answering".
 - Chat's progress during a long turn. Roylance hears nothing from Chat until the reply ends.
+- Hanging up should not cancel Chat's turn. A typed message's turn goes on when you leave the
+  page. Today hanging up cancels it, and its reply is stored half-written. Deferred: the turn
+  would have to outlive the call.
 - A conversational mode and a prototyping mode, as the intent's follow-up describes.
 - A wake word. Voice selection. Languages other than the browser's.
 - Roylance's spoken lines are not stored. The stored chat holds your words and Chat's replies.
