@@ -735,6 +735,19 @@ class Engine:
         if summary is not None:
             self._file(agent, summary)
 
+    def spoken_log(self) -> str:
+        """What was said on the call, with Roylance's reports and engine notes. For Chat."""
+        labels = {
+            "user": "USER SAID",
+            "assistant": "ROYLANCE SAID",
+            "queued": "ROYLANCE PLANNED, NOT YET SAID",
+            "report": "REPORT TO ROYLANCE",
+            "info": "ENGINE NOTE",
+        }
+        roylance = self.agents["Roylance"]
+        lines = [f"{labels[m.role]}: {m.text}" for m in roylance.chat if m.role in labels]
+        return "\n".join(lines) or "Nothing has been said on the call yet."
+
     # --- Helpers ---
 
     def _add(self, agent: Agent, text: str) -> Agent:

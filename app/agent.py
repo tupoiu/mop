@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict
@@ -88,6 +88,7 @@ async def stream_turn(
     session: SessionRow,
     user_content: str,
     web: WebAccess = DEFAULT_WEB,
+    voice_call_log: Callable[[], str] | None = None,
 ) -> AsyncGenerator[SSEEvent, None]:
     backend = backends.get_backend(settings)
     if session.model:
@@ -135,6 +136,7 @@ async def stream_turn(
             session_id=session.id,
             blocks_backup_dir=settings.blocks_backup_dir,
             web_fetch=web.fetch,
+            voice_call_log=voice_call_log,
         ),
     )
     try:

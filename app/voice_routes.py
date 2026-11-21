@@ -7,7 +7,7 @@ The call ends when the stream closes.
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from typing import Literal
 
@@ -51,7 +51,11 @@ def _calls(request: Request) -> dict[str, Call]:
 
 
 def _chat_turns(
-    request: Request, session_id: str, web: WebAccess, outbox: "asyncio.Queue[bytes]"
+    request: Request,
+    session_id: str,
+    web: WebAccess,
+    outbox: "asyncio.Queue[bytes]",
+    call_log: Callable[[], str],
 ) -> RunTurn:
     """One turn of the chat's own model: stored and streamed like a typed message."""
     settings: Settings = request.app.state.settings
@@ -73,7 +77,7 @@ def _chat_turns(
             )
             outbox.put_nowait(frame("user_message", {"text": text}))
             reply: list[str] = []
-            turn = agent.stream_turn(settings, db_path, session, text, web)
+            turn = agent.stream_turn(settings, db_path, session, text, web, call_log)
             async with aclosing(turn) as events:
                 async for event in events:
                     outbox.put_nowait(serialize(event))
@@ -111,7 +115,8 @@ async def _start_call(
         db_path,
         session_id,
         await sqlite_dal.list_messages(db_path, session_id),
-        _chat_turns(request, session_id, web, outbox),
+        # `call` is bound below. Chat's turns run only after the call starts.
+        _chat_turns(request, session_id, web, outbox, lambda: call.engine.spoken_log()),
         outbox,
         web_fetch=web.fetch,
     )

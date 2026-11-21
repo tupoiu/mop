@@ -90,7 +90,12 @@ def _chat_model(monkeypatch: pytest.MonkeyPatch, *events: Any) -> list[str]:
     prompts: list[str] = []
 
     async def fake_stream_turn(
-        settings: Any, db_path: Any, session: Any, user_content: str, web: Any = None
+        settings: Any,
+        db_path: Any,
+        session: Any,
+        user_content: str,
+        web: Any = None,
+        voice_call_log: Any = None,
     ) -> AsyncIterator[Any]:
         prompts.append(user_content)
         for event in events:
@@ -243,6 +248,48 @@ async def test_a_call_writes_its_whole_record_to_a_file(
     events = [r for r in records if r["type"] == "event"]
     assert any(r["kind"] == "say_start" and r["text"] == "Let me look." for r in events)
     assert any(r["actor"] == "Reporter" for r in events)
+
+
+async def test_chat_can_read_what_was_said_on_the_call(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fast_calls: list[tuple[str, str, str]],
+) -> None:
+    from app.tools import ToolContext, turn_tools
+
+    seen: list[str] = []
+
+    async def fake_stream_turn(
+        settings: Any,
+        db_path: Any,
+        session: Any,
+        user_content: str,
+        web: Any = None,
+        voice_call_log: Any = None,
+    ) -> AsyncIterator[Any]:
+        # The real tool list for this turn, as the backend would offer it.
+        ctx = ToolContext(db_path, session.id, Path("bk"), voice_call_log=voice_call_log)
+        [tool] = [t for t in turn_tools(ctx) if t.name == "read_voice_call"]
+        seen.append((await tool.handler({}))["content"][0]["text"])
+        yield DoneEvent(session_id="sdk-1", usage={}, is_error=False)
+
+    monkeypatch.setattr("app.agent.stream_turn", fake_stream_turn)
+    stream = _Stream(client, await _new_session(client))
+    call = await stream.call()
+    await stream.send(call.id, type="utterance", text="What is the tide doing?")
+    await call.engine.settle()
+    await stream.send(call.id, type="utterance", text="And tomorrow?")
+    await call.engine.settle()
+    await stream.send(call.id, type="hangup")
+    await stream.frames()
+
+    # Chat's second turn sees the first exchange: the user's words and Roylance's line.
+    assert "USER SAID: What is the tide doing?" in seen[1]
+    assert "ROYLANCE SAID: Let me look." in seen[1]
+    assert "USER SAID: And tomorrow?" in seen[1]
+    # Typed turns get no such tool.
+    no_call = ToolContext(Path("db"), "s", Path("bk"))
+    assert "read_voice_call" not in [t.name for t in turn_tools(no_call)]
 
 
 async def test_the_call_starts_with_the_chats_history(

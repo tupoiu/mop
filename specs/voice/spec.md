@@ -56,6 +56,9 @@ asserts each rule on a scripted call that runs on a virtual clock.
 - **Complete reports.** A complete report waits up to 2 s for the reporter. Then the
   reports it supersedes leave Roylance's context and the complete report goes in,
   cut to 4,000 characters.
+- **Chat reads the call.** During a call, Chat's turns get a `read_voice_call` tool. It
+  returns what the user said, what Roylance said and where it was cut off, and the reports
+  and notes Roylance got. Typed turns do not get it.
 - **Queued lines.** Roylance sees a line that waits behind the current one as planned,
   not said. A new line replaces every line still waiting. Roylance is told to keep what
   still matters from them.
