@@ -142,8 +142,7 @@ Chrome's `SpeechRecognition` sends the audio to Google for recognition. Speech o
 
 ## Not built
 
-- Server-side speech recognition and speech. They would remove the Google dependency,
-  support Firefox, and may allow barge-in without headphones.
+- Server-side speech recognition: `speech-recognition.md`. Server-side speech.
 - The chat is not marked busy during Chat's turn. A typed message then gets "still answering".
 - Chat's progress during a long turn. Roylance hears nothing from Chat until the reply ends.
 - Hanging up should not cancel Chat's turn. A typed message's turn goes on when you leave the
