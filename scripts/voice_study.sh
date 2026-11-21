@@ -12,8 +12,9 @@
 #   study.db        the chat, tool calls      server.log    record.log
 #
 # Models come from .env and the config defaults. Web Fetch is on.
-# The recorder stops a call that ends early, or that stalls (exit 3).
-# Env: STUDY_TIMEOUT, a backstop in seconds (default: 2 minutes a turn, plus 2 for setup).
+# The recorder stops a call that ends early, stalls, or runs over 2 minutes a turn (exit 3).
+# It still writes what it recorded.
+# Env: STUDY_TIMEOUT, a last-resort kill in seconds. It loses the outputs.
 set -euo pipefail
 
 STALL=60
@@ -69,10 +70,12 @@ echo "server: http://127.0.0.1:$PORT, output: $OUT"
 # The image store is large. scripts/podman-big.sh keeps it on the /workspace disk.
 export PODMAN="${PODMAN:-$REPO/scripts/podman-big.sh}"
 status=0
-timeout "${STUDY_TIMEOUT:-$((120 * $# + 120))}" scripts/in-browser-container.sh \
+DEADLINE=$((120 * $# + 60))
+# --foreground: Ctrl-C reaches the recorder. The extra 10 minutes cover setup and encoding.
+timeout --foreground "${STUDY_TIMEOUT:-$((DEADLINE + 600))}" scripts/in-browser-container.sh \
   --with piper-tts --with faster-whisper --with imageio-ffmpeg --with numpy \
   python scripts/record_voice_call.py --url "http://127.0.0.1:$PORT" --out "$OUT" --web-fetch \
-  --stall "$STALL" "$@" >"$OUT/record.log" 2>&1 || status=$?
+  --stall "$STALL" --deadline "$DEADLINE" "$@" >"$OUT/record.log" 2>&1 || status=$?
 if [ "$status" -eq 3 ]; then
   # Stopped early. The video and call.json so far are written.
   grep -h "STOPPED" "$OUT/record.log" >&2 || true
@@ -83,7 +86,7 @@ fi
 
 # --no-project: with --python alone, uv rebuilds the project venv.
 uv run --no-project --python 3.13 --with faster-whisper \
-  python scripts/wav_timeline.py "$OUT/audio.wav" >"$OUT/timeline.csv" 2>/dev/null
+  python scripts/wav_timeline.py "$OUT/audio.wav" >"$OUT/timeline.csv" 2>"$OUT/timeline.log"
 
 grep -h "voice call .* started" "$OUT/server.log" | sed 's/^.*voice call/voice call/' || true
 ls -1 "$OUT"
