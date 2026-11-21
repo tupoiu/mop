@@ -39,7 +39,8 @@ class _InputBody(BaseModel):
     """What the browser heard, or finished saying."""
 
     type: Literal["speech_start", "utterance", "speech_abandoned", "spoken", "hangup"]
-    # The utterance. Or, on speech_start, what the user heard of the snippet they cut off.
+    # The utterance. On speech_start, what the user heard of the snippet they cut off.
+    # On hangup, why the page ended the call.
     text: str | None = None
     # The snippet that was spoken to its end.
     snippet: str | None = None
@@ -105,8 +106,7 @@ async def _start_call(
     calls = _calls(request)
     # One call for each chat. A new one replaces a call left open by another tab.
     for old in [c for c in calls.values() if c.session_id == session_id]:
-        old.close()
-        old.outbox.put_nowait(frame("ended", {"reason": "A newer call took over this chat."}))
+        old.end("A newer call took over this chat.")
         del calls[old.id]
 
     outbox: asyncio.Queue[bytes] = asyncio.Queue()
@@ -137,7 +137,10 @@ async def _start_call(
         finally:
             call.close()
             calls.pop(call.id, None)
-            logger.info("voice call %s ended session=%s", call.id, session_id)
+            call.log.write("end", reason=call.reason)
+            logger.info(
+                "voice call %s ended session=%s reason=%s", call.id, session_id, call.reason
+            )
 
     return StreamingResponse(
         _frames(),
@@ -160,6 +163,5 @@ async def _input(request: Request, call_id: str, body: _InputBody) -> Response:
     elif body.type == "spoken":
         call.speaker.spoken(body.snippet or "")
     else:
-        call.close()
-        call.outbox.put_nowait(frame("ended", {"reason": "The call was hung up."}))
+        call.end(body.text or "The call was hung up.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

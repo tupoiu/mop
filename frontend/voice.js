@@ -275,7 +275,7 @@ export function watchVoice() {
         failed = true;
         return;
       }
-      hangUp(`Voice call ended: speech recognition failed (${e.error}).`);
+      hangUp(`Voice call ended: speech recognition failed (${e.error}).`, { error: true });
     };
     mine.onend = () => {
       const current = recognition === mine;
@@ -343,6 +343,7 @@ export function watchVoice() {
     call = mine;
     panel.show();
     render();
+    let reason = "The call's stream ended.";
     try {
       const resp = await fetch(`/api/sessions/${sessionId}/voice`, {
         method: "POST",
@@ -358,17 +359,21 @@ export function watchVoice() {
         if (type === "ended") break;
       }
     } catch (err) {
-      if (err.name !== "AbortError") addNotice(`Voice call error: ${err.message}`, { error: true });
+      if (err.name !== "AbortError") {
+        reason = `Voice call error: ${err.message}`;
+        addNotice(reason, { error: true });
+      }
     } finally {
-      if (call === mine) hangUp();
+      if (call === mine) hangUp(reason);
     }
   }
 
-  function hangUp(notice) {
+  // `reason` goes to the server log. An error is also shown in the chat.
+  function hangUp(reason, { error = false } = {}) {
     if (!call) return;
     const ended = call;
     call = null;
-    post({ type: "hangup" }, ended);
+    post({ type: "hangup", text: reason }, ended);
     // The stream is closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());
     clearTimeout(listenTimer);
@@ -379,11 +384,13 @@ export function watchVoice() {
     panel.hide();
     if (state.activeSessionId === ended.sessionId) endTurn();
     clearTimeout(checkinTimer);
-    if (notice) addNotice(notice, { error: true });
+    if (error) addNotice(reason, { error: true });
     render();
   }
 
-  button.addEventListener("click", () => (call ? hangUp() : start()));
+  button.addEventListener("click", () =>
+    call ? hangUp("The user pressed the end call button.") : start(),
+  );
   document.getElementById("voice-interrupt").addEventListener("click", () => {
     if (!speaking) return;
     takeFloor();
@@ -391,7 +398,7 @@ export function watchVoice() {
   });
   document.addEventListener("keydown", (e) => {
     if (!call) return;
-    if (e.key === "Escape") hangUp();
+    if (e.key === "Escape") hangUp("The user pressed Escape.");
     const typing =
       e.target instanceof HTMLElement &&
       e.target.closest("input:not([type=checkbox]), textarea, [contenteditable]");
@@ -407,7 +414,8 @@ export function watchVoice() {
     if (!call) return;
     clearTimeout(checkinTimer);
     checkinTimer = setTimeout(
-      () => hangUp("Voice call ended: the check-in was not answered in 2 minutes."),
+      () =>
+        hangUp("Voice call ended: the check-in was not answered in 2 minutes.", { error: true }),
       CHECKIN_ANSWER_MS,
     );
   });
@@ -418,7 +426,7 @@ export function watchVoice() {
   });
   // The call belongs to one chat. Leaving the chat ends it.
   document.addEventListener("mop:active-session", () => {
-    if (call && state.activeSessionId !== call.sessionId) hangUp();
+    if (call && state.activeSessionId !== call.sessionId) hangUp("The user left the chat.");
   });
   render();
 }

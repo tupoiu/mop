@@ -115,7 +115,7 @@ It is logged (`voice first word`) and shown in the panel.
   A second call on the same chat ends the first.
 - `POST /api/voice/{call_id}/input` takes what the page heard or said:
   `speech_start` (with the text heard of a cut snippet), `utterance`, `speech_abandoned`,
-  `spoken` (a snippet ended), `hangup`.
+  `spoken` (a snippet ended), `hangup` (with why the page ended the call, for the logs).
 - Stream events: `call`, `say`, `trace`, `latency`, `ended`, and the chat turn's events:
   `user_message`, then the same events a typed message streams.
 

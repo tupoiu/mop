@@ -140,6 +140,7 @@ def test_escape_hangs_up(page: Page, stub_url: str) -> None:
     expect(page.locator("#voice-panel")).to_be_hidden()
     page.wait_for_function("() => !window.__micOpen")
     _wait_equal(lambda: _types(stub_url), ["hangup"])
+    assert _inputs(stub_url)[0]["text"] == "The user pressed Escape."
 
 
 def test_a_checkin_ends_the_call_only_if_unanswered_for_two_minutes(

@@ -107,6 +107,15 @@ class Call:
     speaker: BrowserSpeaker
     # Frames for the browser, in order.
     outbox: "asyncio.Queue[bytes]"
+    log: CallLog
+    # Why the call ended. A stream that closes on its own keeps this one.
+    reason: str = "The page closed the call's stream."
+
+    def end(self, reason: str) -> None:
+        """End the call, and tell the browser why."""
+        self.reason = reason
+        self.close()
+        self.outbox.put_nowait(frame("ended", {"reason": reason}))
 
     def close(self) -> None:
         self.engine.close()
@@ -192,4 +201,4 @@ def start_call(
         reporter,
         log.path,
     )
-    return Call(call_id, session_id, engine, speaker, outbox)
+    return Call(call_id, session_id, engine, speaker, outbox, log)

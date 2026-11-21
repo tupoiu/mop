@@ -400,6 +400,29 @@ async def test_a_new_call_on_a_chat_ends_the_old_one(
     assert app.state.voice_calls == {}
 
 
+async def test_the_reason_a_call_ended_is_logged(
+    client: httpx.AsyncClient,
+    fast_calls: list[tuple[str, str, str]],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A real call ended on a browser error, and no log said why.
+    reason = "Voice call ended: speech recognition failed (network)."
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    with caplog.at_level("INFO", logger="app.voice_routes"):
+        await stream.send(call.id, type="hangup", text=reason)
+        frames = await stream.frames()
+
+    assert frames[-1] == ("ended", {"reason": reason})
+    assert any(reason in r.getMessage() for r in caplog.records)
+    [log] = (tmp_path / "voice-logs").glob("*.jsonl")
+    records = [json.loads(line) for line in log.read_text().splitlines()]
+    assert records[-1]["type"] == "end"
+    assert records[-1]["reason"] == reason
+
+
 async def test_unknown_chats_and_calls_are_404(client: httpx.AsyncClient) -> None:
     assert (await client.post("/api/sessions/nope/voice", json={})).status_code == 404
     response = await client.post("/api/voice/nope/input", json={"type": "utterance", "text": "x"})
