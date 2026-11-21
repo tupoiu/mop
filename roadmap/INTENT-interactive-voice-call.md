@@ -82,8 +82,6 @@ I think that the store should CONTAIN all the reports which have every been made
 
 In the long term, I want this voice mode to be able to be used to rapidly iterate on prototypes of software (relevant to the "contraption" idea). This means that some of the things I say might be quite complex or detailed, and those things SHOULD be passed on directly to a long lasting agent. It's possible that the right way of doing this is switching between a "conversational" mode, and a "prototyping" or "interview" mode. The interview should mostly be about listening to the feedback from the user, and showing them the updated prototype, as well as forwarding explanations from the agent which updated the prototype.
 
-
-
 ### Testing with weak models
 
 I think in general, a lot of the problems that we have will be abated when we have smarter models, or hidden. So testing with bad models can show problems that still exist with fast models but would be papered over.
@@ -100,9 +98,13 @@ I feel like the paper trail is good in certain circumstances, but it could be ba
 
 We should know how fast the fast agent, the slow agent, and the reporter are in a practical setting, based on sensible model choices.
 
-### Contraptions
+### Interaction with contraptions
 
 Voice mode should work with contraptions, so that we have the capability of instant mock-ups from voice.
+
+### Interaction with check-ins
+
+A check-in is there to stop me from passively using LLMs instead of doing the things that align with my goals (e.g. eating lunch, talking to friends, going on walks). A check-in should end a call after a bit if I don't respond to it.
 
 ### Working practices
 
