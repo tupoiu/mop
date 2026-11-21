@@ -104,6 +104,10 @@ We could in theory parallelise this across subagents.
   - Co-changing pieces (for hidden, non-obvious coupling) - files that keep changing in the same commits likely have a hidden coupling (maybe one that we could remove or make explicit in a refactor).
   Inspiration: Adam Tornhill: Your Code as a Crime Scene
 
+### Tooling
+
+- For video review artifacts, a script that fast forwards (e.g. 2x speed) through silent sections of the video, sections where nothing is happening on screen, or both. The tool should optionally take in a json input and have an interactive mode where we select for each of the combinations what we want to do, like `[{ cue: {silent:true, static_image:true}, behaviour: {type: speed_up_incrementally, start_speedup: 2.0}}, ...]` with skipping in interactive mode meaning "do nothing with these sections"
+
 ### Claude's entries
 
 - **[nice to have] Expanded linting/checking** Beyond the linter audit and import-linter items above, build out a fuller deterministic check suite that AI agents run locally before claiming a task done (prompting is probabilistic; a failing check is not). Background reading: [Using Linters to Direct Agents (Factory.ai)](https://factory.ai/news/using-linters-to-direct-agents). Candidates:
