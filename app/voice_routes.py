@@ -5,10 +5,12 @@ The call ends when the stream closes.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
+from dataclasses import asdict
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -18,7 +20,7 @@ from pydantic import BaseModel
 from app import agent, sqlite_dal
 from app.backends.base import WebAccess
 from app.config import Settings
-from app.events import ErrorEvent, TextEvent, ToolCallEvent, serialize
+from app.events import ErrorEvent, TextEvent, ToolCallEvent
 from app.voice.call import Call, frame, start_call
 from app.voice.models import ChatTurnError, RunTurn
 
@@ -62,10 +64,32 @@ def _chat_turns(
     settings: Settings = request.app.state.settings
     db_path = settings.conversations_db_path
     locks: dict[str, asyncio.Lock] = request.app.state.session_locks
+    # The call holds the chat's lock while any of its turns runs. Forked turns run together.
+    gate = asyncio.Lock()
+    running = 0
+    turns = 0
+
+    @contextlib.asynccontextmanager
+    async def hold_chat() -> AsyncIterator[None]:
+        nonlocal running
+        lock = locks.setdefault(session_id, asyncio.Lock())
+        async with gate:
+            if not running:
+                # A typed message may hold the chat. The spoken turn waits for it.
+                await lock.acquire()
+            running += 1
+        try:
+            yield
+        finally:
+            running -= 1
+            if not running:
+                lock.release()
 
     async def run_turn(text: str) -> str:
-        # A typed message may hold the chat. The spoken one waits for it.
-        async with locks.setdefault(session_id, asyncio.Lock()):
+        nonlocal turns
+        turns += 1
+        turn = turns
+        async with hold_chat():
             session = await sqlite_dal.get_session(db_path, session_id)
             if session is None:
                 raise ChatTurnError("the chat was deleted")
@@ -76,12 +100,14 @@ def _chat_turns(
                 kind="text",
                 content_json=json.dumps({"text": text}),
             )
-            outbox.put_nowait(frame("user_message", {"text": text}))
+            outbox.put_nowait(frame("user_message", {"text": text, "turn": turn}))
             reply: list[str] = []
-            turn = agent.stream_turn(settings, db_path, session, text, web, call_log)
-            async with aclosing(turn) as events:
+            stream = agent.stream_turn(settings, db_path, session, text, web, call_log)
+            async with aclosing(stream) as events:
                 async for event in events:
-                    outbox.put_nowait(serialize(event))
+                    # Forked turns stream together. The page draws each turn apart.
+                    payload = {k: v for k, v in asdict(event).items() if k != "kind"}
+                    outbox.put_nowait(frame(event.kind, {**payload, "turn": turn}))
                     if isinstance(event, TextEvent):
                         reply.append(event.text)
                     elif isinstance(event, ToolCallEvent):

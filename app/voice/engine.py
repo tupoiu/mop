@@ -30,6 +30,10 @@ SHOWN_CHARS = 4000
 SUMMARY_AGENT = "Summary"
 # The one slow agent that takes every utterance. It works on one at a time.
 CHAT_AGENT = "Chat"
+# Words for a busy Chat go to a fork once the user has been quiet this long.
+FORK_SETTLE = 3.0
+# Chat and its forks together.
+MAX_CHAT_AGENTS = 3
 
 Event = dict[str, Any]
 Tier = Literal["fast", "slow"]
@@ -209,8 +213,10 @@ class Engine:
         self._heard: str | None = None
         # The user's speech cut something off. Roylance must look again if no words follow.
         self._disturbed = False
-        self._chat_agent: Agent | None = None
+        # Chat, then its forks. Each works on one task at a time.
+        self._chat_agents: list[Agent] = []
         self._slow_backlog: list[WorkRequest] = []
+        self._fork: asyncio.Task[None] | None = None
         self._text_count = 0
         self._snippet_count = 0
 
@@ -334,32 +340,61 @@ class Engine:
             self._note("Start a fast text agent on the utterance.", "spawn")
             self._spawn_text("fast", text, self._latest("fast"), request)
         self._slow_backlog.append(request)
-        if self._chat_agent is not None and self._chat_agent.busy:
+        if not self._chat_agents or any(not a.busy for a in self._chat_agents):
+            self._feed_chat_agent()
+            return
+        if len(self._chat_agents) < MAX_CHAT_AGENTS:
+            # The user may still be giving instructions. Fork once they stop.
+            if _active(self._fork):
+                self._fork.cancel()
+            self._fork = self._start(self._fork_after_quiet())
             self._note(
-                f"{CHAT_AGENT} is busy. It gets the utterance when it finishes its task.", "spawn"
+                f"Every chat agent is busy. Fork one when the user has been quiet "
+                f"{FORK_SETTLE:.0f}s.",
+                "spawn",
             )
             self._chat(
                 self.va,
                 "info",
-                f"[{CHAT_AGENT} is busy. It gets the user's words when it finishes its task.]",
+                f"[{CHAT_AGENT} is busy. A second chat agent starts on the user's words "
+                "once they stop speaking.]",
             )
         else:
-            self._feed_chat_agent()
+            self._note("Every chat agent is busy. The first to finish gets the utterance.", "spawn")
+            self._chat(
+                self.va,
+                "info",
+                "[Every chat agent is busy. The first to finish gets the user's words.]",
+            )
+
+    async def _fork_after_quiet(self) -> None:
+        await asyncio.sleep(FORK_SETTLE)
+        await self._user_quiet.wait()
+        self._fork = None
+        self._feed_chat_agent()
 
     def _feed_chat_agent(self) -> None:
-        """Give the slow chat agent every utterance that waits for it, as one task."""
+        """Give every utterance that waits to an idle chat agent, or to a new fork, as one task."""
         if not self._slow_backlog:
             return
         requests, self._slow_backlog = self._slow_backlog, []
         task = "\n".join(request.task for request in requests)
-        if self._chat_agent is None:
+        idle = [a for a in self._chat_agents if not a.busy]
+        if idle:
+            agent = idle[0]
+            self._note(f"Give {agent.name} the {len(requests)} utterance(s) that waited.", "spawn")
+            self._assign(agent, task)
+        elif not self._chat_agents:
             self._note("Start the slow chat agent on the utterance.", "spawn")
-            self._chat_agent = self._spawn_text("slow", task, None, name=CHAT_AGENT)
+            agent = self._spawn_text("slow", task, None, name=CHAT_AGENT)
+            self._chat_agents.append(agent)
         else:
-            self._note(f"Give {CHAT_AGENT} the {len(requests)} utterance(s) that waited.", "spawn")
-            self._assign(self._chat_agent, task)
+            name = f"{CHAT_AGENT}{len(self._chat_agents) + 1}"
+            self._note(f"Fork {name} from {CHAT_AGENT} for the words that waited.", "fork")
+            agent = self._spawn_text("slow", task, self._chat_agents[0], name=name)
+            self._chat_agents.append(agent)
         for request in requests:
-            self._started(request, self._chat_agent)
+            self._started(request, agent, tell=request is requests[-1])
 
     # --- Text agents ---
 
@@ -401,11 +436,12 @@ class Engine:
         request.watch = self._start(self._watch(request))
         return request
 
-    def _started(self, request: WorkRequest, agent: Agent) -> None:
+    def _started(self, request: WorkRequest, agent: Agent, tell: bool = True) -> None:
         request.started.append(agent.name)
         if _active(request.watch):
             request.watch.cancel()
-        self._chat(self.va, "info", request.note(f"{agent.name} started on"))
+        if tell:
+            self._chat(self.va, "info", request.note(f"{agent.name} started on"))
 
     async def _watch(self, request: WorkRequest) -> None:
         await asyncio.sleep(START_TIMEOUT)
@@ -444,7 +480,7 @@ class Engine:
             agent.busy = False
             if not self._closed:
                 self._trace.emit(agent.name, "state", "Task finished. Goes idle.", state="idle")
-                if agent is self._chat_agent:
+                if agent in self._chat_agents:
                     self._feed_chat_agent()
 
     def _file(self, agent: Agent, report: Report) -> None:

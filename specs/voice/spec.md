@@ -21,7 +21,7 @@ on the full answer. Source: `roadmap/INTENT-interactive-voice-call.md` and ROADM
 - Chat's reply is the *complete* report. A summary agent (one fast call) writes a two
   or three sentence spoken summary of it, and Roylance says that summary. A short plain
   reply is spoken as it is.
-- A typed message and a spoken one do not run at the same time. The later one waits.
+- A typed message and a call's turns do not run at the same time. The later one waits.
 - Space, or `interrupt` in the call panel, stops Roylance and opens the microphone.
   Roylance is told what you heard before the cut.
 - `headphones` is ticked by default. The microphone stays open while Roylance speaks,
@@ -42,8 +42,14 @@ asserts each rule on a scripted call that runs on a virtual clock.
 - **Eager start.** Text agents start on the utterance before Roylance asks for them.
 - **Forks.** Roylance may delegate one lookup. The new fast agent is a fork of the
   latest fast agent, with its whole chat. An idle fast agent is reused.
-- **One slow agent.** Chat works on one task at a time. An utterance that arrives while
-  it is busy waits. Roylance is told. All waiting utterances go to Chat as one task.
+- **Chat forks.** Each chat agent works on one task at a time, and its turn is never
+  interrupted by new words. Words that arrive while every chat agent is busy wait until
+  the user has been quiet 3 s. Then a fork (Chat2, Chat3) takes them all as one task,
+  and Roylance is told. With 3 chat agents busy, the first to finish takes them.
+  Forked turns run together in the same chat. Their rows interleave in the stored
+  history, and the page draws each turn in its own bubbles.
+  Prototype: the engine always forks. Deciding between a fork and waiting (for
+  example by the reporter) is not built, and a fork is not told what Chat is doing.
 - **Start notes.** Roylance's context gets a note when an agent starts on work. If no
   agent starts in 15 s, it gets a note that says so. It must not promise work that
   no agent started. A fast agent starts at once today, so this note is a safety net.

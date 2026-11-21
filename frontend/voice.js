@@ -153,6 +153,8 @@ export function watchVoice() {
   // speech_start was sent and the utterance has not been.
   let userSpeaking = false;
   let listenTimer = null;
+  // The chat turn whose events were drawn last.
+  let drawnTurn = null;
   let networkFailures = 0;
   let checkinTimer = null;
   let speechTimer = null;
@@ -309,13 +311,25 @@ export function watchVoice() {
       panel.latency(data.seconds);
     } else if (type === "ended") {
       if (call) addNotice(data.reason);
-    } else if (state.activeSessionId !== sessionId) {
+    } else if (state.activeSessionId === sessionId) {
       // The chat's turn is drawn only in its own chat.
-    } else if (type === "user_message") {
+      drawTurnEvent(type, data, sessionId);
+    }
+    render();
+  }
+
+  // Forked turns stream together. When the events switch turn, the open bubble closes.
+  function drawTurnEvent(type, data, sessionId) {
+    if (data.turn !== drawnTurn) {
+      endTurn();
+      drawnTurn = data.turn;
+    }
+    if (type === "user_message") {
       addUserBubble(data.text);
       showPending();
     } else if (type === "done") {
       endTurn();
+      drawnTurn = null;
       showUsage(data.usage);
       loadSessions().catch(() => {});
       if (data.question_pending) watchForQuestion(sessionId);
@@ -325,7 +339,6 @@ export function watchVoice() {
       handleTurnEvent(type, data);
       if (type === "error") endTurn();
     }
-    render();
   }
 
   async function start() {

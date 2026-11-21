@@ -184,8 +184,8 @@ async def test_a_spoken_question_gets_a_quick_line_a_chat_turn_and_a_spoken_summ
     # The chat's own turn: the same events a typed message streams.
     assert prompts == ["What is the tide doing?"]
     turn = [(n, d) for n, d in frames if n in ("user_message", "text", "done")]
-    assert turn[0] == ("user_message", {"text": "What is the tide doing?"})
-    assert turn[1] == ("text", {"text": CHAT_REPLY, "message_ord": 2})
+    assert turn[0] == ("user_message", {"text": "What is the tide doing?", "turn": 1})
+    assert turn[1] == ("text", {"text": CHAT_REPLY, "message_ord": 2, "turn": 1})
     assert turn[2][0] == "done"
     # Roylance speaks at once, then says the summary of the chat's reply.
     said = [d for n, d in frames if n == "say"]
@@ -343,7 +343,7 @@ async def test_a_failed_chat_turn_is_shown_and_reported_to_roylance(
     await stream.send(call.id, type="hangup")
     frames = await stream.frames()
 
-    assert ("error", {"message": "model overloaded"}) in frames
+    assert ("error", {"message": "model overloaded", "turn": 1}) in frames
     reports = [d["text"] for n, d in frames if n == "trace" and d.get("role") == "report"]
     assert "Chat (specific): Chat could not answer. The error: model overloaded" in reports
 
@@ -398,6 +398,45 @@ async def test_a_new_call_on_a_chat_ends_the_old_one(
     from app.main import app
 
     assert app.state.voice_calls == {}
+
+
+async def test_a_forked_chat_turn_runs_beside_the_busy_one(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fast_calls: list[tuple[str, str, str]],
+) -> None:
+    monkeypatch.setattr("app.voice.engine.FORK_SETTLE", 0.0)
+    fork_started = asyncio.Event()
+    prompts: list[str] = []
+
+    async def stream_turn(
+        settings: Any, db_path: Any, session: Any, text: str, *args: Any
+    ) -> AsyncIterator[Any]:
+        prompts.append(text)
+        if len(prompts) == 1:
+            # The first turn ends only once the fork's turn has started beside it.
+            await fork_started.wait()
+        else:
+            fork_started.set()
+        yield TextEvent(text=f"Reply to {text}", message_ord=0)
+        yield DoneEvent(session_id="sdk-1", usage={}, is_error=False)
+
+    monkeypatch.setattr("app.agent.stream_turn", stream_turn)
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    await stream.send(call.id, type="utterance", text="Build the page.")
+    await _until(lambda: len(prompts) == 1)
+    await stream.send(call.id, type="utterance", text="Also look up the tide.")
+    async with asyncio.timeout(4):
+        await call.engine.settle()
+    await stream.send(call.id, type="hangup")
+    frames = await stream.frames()
+
+    assert prompts == ["Build the page.", "Also look up the tide."]
+    # Each turn's events carry its turn, so the page can draw them apart.
+    texts = {d["text"]: d["turn"] for n, d in frames if n == "text"}
+    assert texts["Reply to Build the page."] != texts["Reply to Also look up the tide."]
 
 
 async def test_the_reason_a_call_ended_is_logged(

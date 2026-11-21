@@ -14,6 +14,8 @@ import pytest
 
 from app.voice.engine import (
     CHAT_AGENT,
+    FORK_SETTLE,
+    MAX_CHAT_AGENTS,
     SHOWN_CHARS,
     SPEECH_TIMEOUT,
     START_TIMEOUT,
@@ -182,6 +184,32 @@ def test_a_busy_slow_agent_does_not_have_its_turn_interrupted_by_utterances() ->
     fast = [e for e in events if e.get("role") == "task" and e["text"] == "How many files is it?"]
     assert fast[0]["actor"].endswith("(F)")
     assert fast[0]["t"] == second["t"]
+
+
+def test_words_for_a_busy_chat_agent_go_to_a_fork_once_the_user_stops() -> None:
+    # In a real call, detailed instructions waited 2.5 minutes behind an unrelated turn.
+    async def call() -> list[Event]:
+        events = Trace()
+        engine = scenario.build(events)
+        user = FakeUser(engine, events)
+        await user.say("Does this repo have a voice pipeline?")
+        await asyncio.sleep(1.0)
+        await user.say("How many files is it?")
+        await asyncio.sleep(0.5)
+        await user.say("And how many files are tests?")
+        await engine.settle()
+        return events.events
+
+    events = run_virtual(call())
+    last = [e for e in events if e["actor"] == "Roylance" and e.get("role") == "user"][-1]
+    chat_done = first(events, actor=CHAT_AGENT, completeness="complete")
+    slow = [e for e in events if e["kind"] == "spawn" and e.get("tier") == "slow"]
+    assert [e["actor"] for e in slow] == [CHAT_AGENT, f"{CHAT_AGENT}2"]
+    # One fork takes both utterances, once the user has stopped, while Chat still works.
+    [task] = [e for e in events if e["actor"] == f"{CHAT_AGENT}2" and e.get("role") == "task"]
+    assert task["text"] == "How many files is it?\nAnd how many files are tests?"
+    assert task["t"] == last["t"] + FORK_SETTLE < chat_done["t"]
+    assert first(events, actor="Roylance", text=f"[{CHAT_AGENT}2 started on the user's words.]")
 
 
 # --- Input from the browser ---
@@ -617,21 +645,23 @@ def test_any_call_settles_with_nothing_left_over(seed: int) -> None:
             speaking = None
     assert speaking is None
 
-    # Every utterance reaches the slow chat agent exactly once, in order.
+    # Every utterance reaches a chat agent (Chat or a fork) exactly once, in order.
+    chats = {e["actor"] for e in events if e["kind"] == "spawn" and e.get("tier") == "slow"}
+    assert len(chats) <= MAX_CHAT_AGENTS
     heard = [e["text"] for e in events if e["actor"] == "Roylance" and e.get("role") == "user"]
-    tasks = [e["text"] for e in events if e["actor"] == CHAT_AGENT and e.get("role") == "task"]
+    tasks = [e["text"] for e in events if e["actor"] in chats and e.get("role") == "task"]
     assert "\n".join(tasks).split("\n") == heard if heard else not tasks
 
-    # The chat agent never has two tasks at once.
-    busy = False
+    # A chat agent never has two tasks at once.
+    busy: set[str] = set()
     for event in events:
-        if event["actor"] != CHAT_AGENT:
+        if event["actor"] not in chats:
             continue
         if event.get("role") == "task":
-            assert not busy
-            busy = True
+            assert event["actor"] not in busy
+            busy.add(event["actor"])
         elif event["kind"] == "state" and event.get("state") == "idle":
-            busy = False
+            busy.discard(event["actor"])
 
     # A report hidden before Roylance saw it is never shown to it.
     shown = {e["entry"] for e in events if e["actor"] == "Roylance" and e.get("role") == "report"}

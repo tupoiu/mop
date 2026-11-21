@@ -81,7 +81,10 @@ async def test_a_reply_that_is_not_json_says_nothing() -> None:
 
 
 def test_the_voice_prompt_names_the_engine_notes_it_will_see() -> None:
-    assert "[Chat is busy. It gets the user's words when it finishes its task.]" in VOICE_SYSTEM
+    assert (
+        "[Chat is busy. A second chat agent starts on the user's words once they stop speaking.]"
+        in VOICE_SYSTEM
+    )
     assert "no text agent has started on the user's words.]" in VOICE_SYSTEM
 
 
