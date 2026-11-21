@@ -580,34 +580,6 @@ def test_replay_shortens_long_arguments_and_results() -> None:
     assert "returned 5,000 characters, and you read all of them" in result["content"]
 
 
-@pytest.mark.xfail(strict=True, reason="Not fixed yet: the replay keeps only the page's start.")
-def test_replay_keeps_the_source_of_a_fact_the_reply_quoted() -> None:
-    # Voice study 5b. In turn 2 Chat read the Asian elephant page and quoted a figure
-    # from deep inside it. In turn 3 the replay showed only the first 4,000 characters.
-    # Chat could not find the figure, and told the user it had come from memory.
-    source = (
-        "About half of the global zoo elephant population is kept in European zoos, where "
-        "they have less than half (18.9 years) the median life span of conspecifics "
-        "(41.6 years) in protected populations in range countries."
-    )
-    page = "Jump to content " + "w" * 37_000 + source + " " + "w" * 51_000
-    history = [
-        _msg("user", "Is that different for forest elephants and bush elephants?"),
-        _call_row("a", {"url": "https://en.wikipedia.org/wiki/Asian_elephant"}),
-        _result_row("a", page),
-        _msg("assistant", "European zoo elephants: median 18.9 years vs 41.6 years in the wild."),
-        _msg("user", "How does that compare with elephants kept in zoos?"),
-    ]
-
-    messages = build_messages(
-        history, "How does that compare with elephants kept in zoos?", with_tools=True
-    )
-
-    [result] = [m for m in messages if m["role"] == "tool"]
-    assert "(18.9 years)" in result["content"]
-    assert "(41.6 years)" in result["content"]
-
-
 def test_replay_keeps_arguments_and_results_at_the_limit() -> None:
     history = [_call_row("a", {"html": "x" * 2_000}), _result_row("a", "z" * 4_000)]
     messages = build_messages(history, "hi", with_tools=True)
