@@ -29,6 +29,15 @@ class FakeRecognition {
     window.__mic = this;
     const phrase = window.__heard.shift();
     if (phrase === undefined) return;
+    // A queued {error} fails this recogniser, as Chrome does.
+    if (phrase.error) {
+      setTimeout(() => {
+        window.__micOpen = false;
+        this.onerror({ error: phrase.error });
+        this.onend();
+      }, 20);
+      return;
+    }
     // A silent room leaves the recogniser open. A phrase ends it.
     setTimeout(() => {
       const result = [{ transcript: phrase }];
@@ -237,6 +246,30 @@ def test_a_voice_that_never_ends_its_speech_does_not_hang_the_call(
     page.wait_for_function("() => window.__spoken.length === 2", timeout=15_000)
     assert _types(stub_url)[:3] == ["speech_start", "utterance", "spoken"]
     assert page.evaluate("() => window.__cancels") >= 1
+
+
+def test_three_network_errors_in_a_row_end_the_call(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    page.evaluate("() => window.__heard.push(...Array(3).fill({ error: 'network' }))")
+    page.locator("#voice-toggle").click()
+    expect(page.locator(".notice.error").last).to_have_text(
+        "Voice call ended: speech recognition failed (network)."
+    )
+    _wait_equal(lambda: _types(stub_url), ["hangup"])
+
+
+def test_a_speech_recognition_network_error_does_not_end_the_call(
+    page: Page, stub_url: str
+) -> None:
+    # Chrome's recogniser sends its audio to a server. One failed request ended a real call.
+    _open(page, stub_url)
+    page.evaluate("() => window.__heard.push({ error: 'network' }, 'what is the tide doing')")
+    page.locator("#voice-toggle").click()
+
+    # The microphone opens again and the next words are heard.
+    _wait_equal(lambda: _types(stub_url)[:2], ["speech_start", "utterance"])
+    expect(page.locator("#voice-toggle")).to_have_text("end call")
+    expect(page.locator(".notice.error")).to_have_count(0)
 
 
 def test_leaving_the_chat_ends_the_call(page: Page, stub_url: str) -> None:

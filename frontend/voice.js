@@ -27,6 +27,10 @@ const LOG_LIMIT = 300;
 const DUPLEX_KEY = "mop-voice-duplex";
 // A check-in that opens during a call ends the call if it is not answered in time.
 const CHECKIN_ANSWER_MS = 120_000;
+// Chrome's recogniser sends audio to Google. A failed request is retried after this long.
+const NETWORK_RETRY_MS = 1000;
+// This many failed requests in a row, with no words between, end the call.
+const NETWORK_FAILURES_MAX = 3;
 
 // Markdown is for the eye. Speech gets the words only.
 export function speakable(markdown) {
@@ -149,6 +153,7 @@ export function watchVoice() {
   // speech_start was sent and the utterance has not been.
   let userSpeaking = false;
   let listenTimer = null;
+  let networkFailures = 0;
   let checkinTimer = null;
   let speechTimer = null;
   let floorTakenAt = 0;
@@ -251,7 +256,9 @@ export function watchVoice() {
     mine.interimResults = true;
     mine.continuous = false;
     let heard = "";
+    let failed = false;
     mine.onresult = (e) => {
+      networkFailures = 0;
       heard = Array.from(e.results, (r) => r[0].transcript).join(" ");
       // Words, not noise: only now is Roylance cut off.
       if (!userSpeaking) takeFloor();
@@ -262,10 +269,13 @@ export function watchVoice() {
       panel.caption("user", heard);
     };
     mine.onerror = (e) => {
-      // "no-speech" and "aborted" are normal pauses. Anything else ends the call.
-      if (e.error !== "no-speech" && e.error !== "aborted") {
-        hangUp(`Voice call ended: speech recognition failed (${e.error}).`);
+      // "no-speech" and "aborted" are normal pauses. A network error is retried.
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      if (e.error === "network" && ++networkFailures < NETWORK_FAILURES_MAX) {
+        failed = true;
+        return;
       }
+      hangUp(`Voice call ended: speech recognition failed (${e.error}).`);
     };
     mine.onend = () => {
       const current = recognition === mine;
@@ -277,7 +287,8 @@ export function watchVoice() {
         else post({ type: "speech_abandoned" });
         render();
       }
-      if (current) listen();
+      if (current && failed) listenTimer = setTimeout(listen, NETWORK_RETRY_MS);
+      else if (current) listen();
     };
     recognition = mine;
     mine.start();
@@ -361,6 +372,7 @@ export function watchVoice() {
     // The stream is closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());
     clearTimeout(listenTimer);
+    networkFailures = 0;
     stopListening();
     cutSpeech();
     userSpeaking = false;
