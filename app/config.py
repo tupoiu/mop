@@ -40,6 +40,8 @@ class Settings:
     voice_reporter: bool = True
     # The model of the voice call's reporter.
     voice_reporter_model: str = "claude-haiku-5-5"
+    # Each voice call writes its full record here, one JSONL file per call.
+    voice_log_dir: Path = Path("voice-logs")
 
 
 def _env(name: str) -> str:
@@ -105,6 +107,7 @@ def load_settings() -> Settings:
         marked_questions=_env_switch("MARKED_QUESTIONS", default=False),
         voice_fast_model=_env_or_default("VOICE_FAST_MODEL", _DEFAULT_SUMMARY_MODELS[backend]),
         voice_reporter=_env_switch("VOICE_REPORTER", default=True),
+        voice_log_dir=Path(_env_or_default("VOICE_LOG_DIR", "voice-logs")),
         voice_reporter_model=_env_or_default(
             "VOICE_REPORTER_MODEL", _DEFAULT_SUMMARY_MODELS[backend]
         ),

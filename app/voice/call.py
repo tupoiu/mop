@@ -15,6 +15,7 @@ from pathlib import Path
 from app import backends
 from app.config import Settings
 from app.sqlite_dal import MessageRow, message_text
+from app.voice.call_log import CallLog
 from app.voice.engine import Engine, Event, Msg, Trace
 from app.voice.models import (
     Ask,
@@ -114,12 +115,15 @@ class Call:
 class _Forwarder:
     """Send the engine's trace to the browser, and time the first spoken word."""
 
-    def __init__(self, session_id: str, outbox: "asyncio.Queue[bytes]") -> None:
+    def __init__(self, session_id: str, outbox: "asyncio.Queue[bytes]", log: CallLog) -> None:
         self._session_id = session_id
         self._outbox = outbox
+        self._log = log
         self._heard_at: float | None = None
 
     def __call__(self, event: Event) -> None:
+        # The whole event: the browser gets only the fields its panel shows.
+        self._log.write("event", **event)
         self._outbox.put_nowait(
             frame("trace", {key: event[key] for key in _TRACE_FIELDS if key in event})
         )
@@ -151,39 +155,41 @@ def start_call(
 ) -> Call:
     """Build a call on the chat. `run_turn` runs one turn of the chat's own model."""
     backend = backends.get_backend(settings)
+    call_id = secrets.token_urlsafe(12)
+    log = CallLog(settings.voice_log_dir, call_id)
 
-    async def ask(system: str, prompt: str) -> str:
-        return await backend.complete(
-            settings, prompt=prompt, model=settings.voice_fast_model, system=system
-        )
+    def ask(role: str, model: str) -> Ask:
+        async def complete(system: str, prompt: str) -> str:
+            return await backend.complete(settings, prompt=prompt, model=model, system=system)
 
-    async def ask_reporter(system: str, prompt: str) -> str:
-        return await backend.complete(
-            settings, prompt=prompt, model=settings.voice_reporter_model, system=system
-        )
+        return log.ask(role, model, complete)
 
-    fast: Ask = ask
+    fast = settings.voice_fast_model
+    reporter = settings.voice_reporter_model if settings.voice_reporter else "off"
+    log.write(
+        "start", call_id=call_id, session_id=session_id, fast_model=fast, reporter_model=reporter
+    )
     tools = ChatTools(db_path, session_id, web_fetch)
     speaker = BrowserSpeaker(outbox)
     engine = Engine(
-        Trace(_Forwarder(session_id, outbox), keep=False),
+        Trace(_Forwarder(session_id, outbox, log), keep=False),
         speaker,
-        LiveVoiceModel(fast),
+        LiveVoiceModel(ask("voice", fast)),
         {
-            "fast": FastTextModel(fast, fast_system(tools.commands())),
-            "slow": ChatTextModel(run_turn),
+            "fast": FastTextModel(ask("fast", fast), fast_system(tools.commands())),
+            "slow": ChatTextModel(log.run_turn(run_turn)),
         },
         tools,
         base_context(history),
-        LiveReporter(ask_reporter) if settings.voice_reporter else None,
-        LiveSummariser(fast),
+        LiveReporter(ask("reporter", reporter)) if settings.voice_reporter else None,
+        LiveSummariser(ask("summary", fast)),
     )
-    call_id = secrets.token_urlsafe(12)
     logger.info(
-        "voice call %s started session=%s fast_model=%s reporter_model=%s",
+        "voice call %s started session=%s fast_model=%s reporter_model=%s log=%s",
         call_id,
         session_id,
-        settings.voice_fast_model,
-        settings.voice_reporter_model if settings.voice_reporter else "off",
+        fast,
+        reporter,
+        log.path,
     )
     return Call(call_id, session_id, engine, speaker, outbox)

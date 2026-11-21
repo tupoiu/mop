@@ -2,6 +2,7 @@
 conversations.db
 conversations.db-*
 block-backups/
+voice-logs/
 *.sqlite
 *.sqlite-journal
 

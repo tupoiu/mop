@@ -20,6 +20,7 @@ def _clean_env(monkeypatch):
         "OPENROUTER_BASE_URL",
         "VOICE_FAST_MODEL",
         "VOICE_REPORTER_MODEL",
+        "VOICE_LOG_DIR",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -208,3 +209,11 @@ def test_the_voice_reporter_has_its_own_model(monkeypatch):
 
     monkeypatch.setenv("VOICE_REPORTER_MODEL", "some/model")
     assert load_settings().voice_reporter_model == "some/model"
+
+
+def test_voice_calls_are_logged_to_a_directory(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    assert load_settings().voice_log_dir == Path("voice-logs")
+    monkeypatch.setenv("VOICE_LOG_DIR", "/var/log/mop-voice")
+    assert load_settings().voice_log_dir == Path("/var/log/mop-voice")

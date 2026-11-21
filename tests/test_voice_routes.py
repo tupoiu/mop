@@ -31,6 +31,7 @@ async def client(
     monkeypatch.setenv("CONVERSATIONS_DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setenv("VOICE_FAST_MODEL", "fast-model")
     monkeypatch.setenv("VOICE_REPORTER_MODEL", "reporter-model")
+    monkeypatch.setenv("VOICE_LOG_DIR", str(tmp_path / "voice-logs"))
     # The test's browser never reports the end of speech. Do not wait for it.
     monkeypatch.setattr(voice_call, "SPEECH_GRACE_SECONDS", 0.0)
     monkeypatch.setattr(voice_call, "SPEECH_CHARS_PER_SECOND", 10_000.0)
@@ -201,6 +202,47 @@ async def test_a_spoken_question_gets_a_quick_line_a_chat_turn_and_a_spoken_summ
     assert {m for m, system, _ in fast_calls if system == REPORTER_SYSTEM} <= {"reporter-model"}
     summary_prompt = next(p for _, system, p in fast_calls if system == SUMMARY_SYSTEM)
     assert summary_prompt.endswith(f"The written reply:\n{CHAT_REPLY}")
+
+
+async def test_a_call_writes_its_whole_record_to_a_file(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fast_calls: list[tuple[str, str, str]],
+) -> None:
+    from app.main import app
+
+    _chat_model(
+        monkeypatch,
+        TextEvent(text=CHAT_REPLY, message_ord=2),
+        DoneEvent(session_id="sdk-1", usage={}, is_error=False),
+    )
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    await stream.send(call.id, type="utterance", text="What is the tide doing?")
+    await call.engine.settle()
+    await stream.send(call.id, type="hangup")
+    await stream.frames()
+
+    [path] = (app.state.settings.voice_log_dir).glob(f"*_{call.id}.jsonl")
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    start = records[0]
+    assert (start["type"], start["session_id"]) == ("start", session_id)
+    assert (start["fast_model"], start["reporter_model"]) == ("fast-model", "reporter-model")
+    # Every model call, with what it was given and what it said.
+    models = [r for r in records if r["type"] == "model"]
+    assert len(models) == len(fast_calls)
+    assert {r["role"] for r in models} == {"voice", "fast", "summary", "reporter"}
+    summary = next(r for r in models if r["role"] == "summary")
+    assert summary["system"] == SUMMARY_SYSTEM
+    assert summary["prompt"].endswith(CHAT_REPLY)
+    assert summary["reply"] == SUMMARY
+    turns = [r for r in records if r["type"] == "chat_turn"]
+    assert [(r["prompt"], r["reply"]) for r in turns] == [("What is the tide doing?", CHAT_REPLY)]
+    # Every trace event, in full.
+    events = [r for r in records if r["type"] == "event"]
+    assert any(r["kind"] == "say_start" and r["text"] == "Let me look." for r in events)
+    assert any(r["actor"] == "Reporter" for r in events)
 
 
 async def test_the_call_starts_with_the_chats_history(

@@ -159,6 +159,7 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 | `BLOCKS_BACKUP_DIR` | No | `./block-backups` | Where every HTML block version is also written as gzip. `scripts/restore_blocks.py` rebuilds the block tables from it. |
 | `MARKED_QUESTIONS` | No | `off` | `on`: at a natural pause in a technical chat, ask one small question the user can answer and have marked. Each question costs one call to the chat's model. See `specs/marked-questions/spec.md`. |
 | `VOICE_FAST_MODEL` | No | The backend's small model (`claude-haiku-5-5` / `anthropic/claude-haiku-5.5`) | The model for the voice agent and the fast text agents of a voice call. A faster model gives a faster first word. See `specs/voice/spec.md`. |
+| `VOICE_LOG_DIR` | No | `voice-logs` | Each voice call writes its full record here, one JSONL file per call: the engine's trace, and every model call's prompt and reply. Nothing in the app reads it back. |
 | `VOICE_REPORTER` | No | `on` | `on` or `off`. A reporter hides reports that a later report covers or contradicts, during a voice call. Each review is one call to the fast model. |
 | `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier, `claude_code` backend only. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
 | `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mop.example.com`. |
