@@ -5,9 +5,11 @@ This file keeps everything: the engine's trace, and each model call's prompt and
 Nothing in the app reads it back. It is for review.
 """
 
+import asyncio
 import json
 import logging
 import time
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -44,34 +46,28 @@ class CallLog:
         self._broken = True
         logger.warning("voice call log %s cannot be written: %s", self.path, error)
 
+    async def _timed(self, record_type: str, call: Awaitable[str], **data: Any) -> str:
+        """Await `call`, and write its reply, error or cancellation."""
+        began = time.monotonic()
+        try:
+            reply = await call
+        except asyncio.CancelledError:
+            # A barge-in or a hang-up. These are the calls an interrupt study needs most.
+            self.write(record_type, **data, cancelled=True, seconds=_since(began))
+            raise
+        except Exception as error:
+            self.write(record_type, **data, error=repr(error), seconds=_since(began))
+            raise
+        self.write(record_type, **data, reply=reply, seconds=_since(began))
+        return reply
+
     def ask(self, role: str, model: str, ask: Ask) -> Ask:
         """`ask`, with each call's prompt and reply written here."""
 
         async def logged(system: str, prompt: str) -> str:
-            began = time.monotonic()
-            try:
-                reply = await ask(system, prompt)
-            except Exception as error:
-                self.write(
-                    "model",
-                    role=role,
-                    model=model,
-                    system=system,
-                    prompt=prompt,
-                    error=repr(error),
-                    seconds=round(time.monotonic() - began, 3),
-                )
-                raise
-            self.write(
-                "model",
-                role=role,
-                model=model,
-                system=system,
-                prompt=prompt,
-                reply=reply,
-                seconds=round(time.monotonic() - began, 3),
+            return await self._timed(
+                "model", ask(system, prompt), role=role, model=model, system=system, prompt=prompt
             )
-            return reply
 
         return logged
 
@@ -79,20 +75,10 @@ class CallLog:
         """`run_turn`, with the words Chat got and its reply written here."""
 
         async def logged(text: str) -> str:
-            began = time.monotonic()
-            try:
-                reply = await run_turn(text)
-            except Exception as error:
-                self.write(
-                    "chat_turn",
-                    prompt=text,
-                    error=repr(error),
-                    seconds=round(time.monotonic() - began, 3),
-                )
-                raise
-            self.write(
-                "chat_turn", prompt=text, reply=reply, seconds=round(time.monotonic() - began, 3)
-            )
-            return reply
+            return await self._timed("chat_turn", run_turn(text), prompt=text)
 
         return logged
+
+
+def _since(began: float) -> float:
+    return round(time.monotonic() - began, 3)
