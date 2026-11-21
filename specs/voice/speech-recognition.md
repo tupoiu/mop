@@ -47,6 +47,7 @@ keeps its plan, but the stopped snippet is not said again.
 | `VOICE_STT_MODEL` | `mistralai/voxtral-mini-transcribe` | The fastest in the de-risk. |
 | `VOICE_STT_API_KEY` | `OPENROUTER_API_KEY` | |
 | `VOICE_END_SILENCE` | `1.0` | Seconds of silence that end an utterance. |
+| `VOICE_AUDIO_MAX_MB` | `500` | The most saved utterance audio. The oldest goes first. `0` saves none. |
 
 With no key, a call does not start. The page shows the error.
 
@@ -73,13 +74,20 @@ transcription time.
   multipart `POST` with `httpx`. Tests use a fake.
 - **Logs.** Each utterance's audio is saved as `voice-logs/{call}/{n}.wav`. The call log
   records the transcript, the model, the audio length and the transcription time.
+  The audio is for finding why a word was misheard, for trying other models on real
+  speech, and for test fixtures.
+- **Audio cap.** When the saved audio is over `VOICE_AUDIO_MAX_MB` (500), the oldest
+  clips are deleted until it is under. The call logs are kept. `0` saves no audio.
+  Speech is about 32 KB a second, so 500 MB is about 4 hours of speech.
 - **One path.** Chrome's recogniser is removed.
 
 Code: `app/voice/listen.py` (VAD and segmenter), `app/voice/transcribe.py`, the socket in
 `app/voice_routes.py`, `frontend/voice.js` and a worklet in `frontend/voice-capture.js`.
 
-New dependencies: `onnxruntime` (74 MB installed) and `numpy`. `/workspace` has 430 MB
-free, so free disk space first.
+New dependency: `onnxruntime` (74 MB installed). It needs `numpy` and takes its input as
+numpy arrays. Our code imports `numpy` too, to turn the 16-bit frames into the floats
+Silero takes, so `numpy` is also declared. `/workspace` has 430 MB free, less than the
+audio cap, so free disk space first.
 
 ## Tests
 
@@ -90,6 +98,8 @@ free, so free disk space first.
 - Routes, with a fake transcriber: frames on the socket give `hearing`, then an utterance
   in the engine. Empty text gives `speech_abandoned`. A transcriber that fails twice
   gives the note, and the call goes on.
+- Audio cap: with a small cap, a new clip deletes the oldest clips until the total is
+  under it. The call logs stay. A cap of `0` saves nothing.
 - Browser: Chromium with `--use-file-for-fake-audio-capture` plays a WAV into the
   microphone. The transcript of the fake transcriber reaches the engine.
 
