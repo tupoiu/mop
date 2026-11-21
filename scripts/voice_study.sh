@@ -70,12 +70,11 @@ echo "server: http://127.0.0.1:$PORT, output: $OUT"
 # The image store is large. scripts/podman-big.sh keeps it on the /workspace disk.
 export PODMAN="${PODMAN:-$REPO/scripts/podman-big.sh}"
 status=0
-DEADLINE=$((120 * $# + 60))
-# --foreground: Ctrl-C reaches the recorder. The extra 10 minutes cover setup and encoding.
-timeout --foreground "${STUDY_TIMEOUT:-$((DEADLINE + 600))}" scripts/in-browser-container.sh \
+# --foreground: Ctrl-C reaches the recorder. Setup and encoding take up to 10 minutes.
+timeout --foreground "${STUDY_TIMEOUT:-$((120 * $# + 600))}" scripts/in-browser-container.sh \
   --with piper-tts --with faster-whisper --with imageio-ffmpeg --with numpy \
   python scripts/record_voice_call.py --url "http://127.0.0.1:$PORT" --out "$OUT" --web-fetch \
-  --stall "$STALL" --deadline "$DEADLINE" "$@" >"$OUT/record.log" 2>&1 || status=$?
+  --stall "$STALL" "$@" >"$OUT/record.log" 2>&1 || status=$?
 if [ "$status" -eq 3 ]; then
   # Stopped early. The video and call.json so far are written.
   grep -h "STOPPED" "$OUT/record.log" >&2 || true

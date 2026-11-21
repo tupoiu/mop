@@ -358,15 +358,6 @@ async def _say(page: Page, recorder: Recorder, text: str, wait: bool) -> None:
     turn["first_word"] = (await _call_state(page))["latency"]
 
 
-async def _limit(seconds: float | None) -> str:
-    """Return when the run has used its time."""
-    if seconds is None:
-        await asyncio.Event().wait()
-    else:
-        await asyncio.sleep(seconds)
-    return f"The run used its {seconds:.0f} s."
-
-
 async def _run(page: Page, recorder: Recorder, args: argparse.Namespace) -> str | None:
     """Say every utterance. Return why the run stopped early, or None."""
 
@@ -377,20 +368,15 @@ async def _run(page: Page, recorder: Recorder, args: argparse.Namespace) -> str 
         await asyncio.sleep(2.0)
 
     talking = asyncio.create_task(turns())
-    others = [
-        asyncio.create_task(_watch(page, recorder, args.stall)),
-        asyncio.create_task(_limit(args.deadline)),
-    ]
-    tasks = [talking, *others]
+    watching = asyncio.create_task(_watch(page, recorder, args.stall))
     try:
-        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait({talking, watching}, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-    for task in others:
-        if task in done:
-            return task.result()
+        talking.cancel()
+        watching.cancel()
+        await asyncio.gather(talking, watching, return_exceptions=True)
+    if not watching.cancelled():
+        return watching.result()
     error = talking.exception()
     if isinstance(error, Stopped):
         return str(error)
@@ -441,7 +427,7 @@ async def record(args: argparse.Namespace) -> None:
             await asyncio.sleep(1.0)
             stopped = await _run(page, recorder, args)
         except Exception as error:
-            stopped = f"Error before the call: {error!r}"
+            stopped = f"Error: {error!r}"
         if stopped is not None:
             print(f"{recorder.now():7.2f}  STOPPED: {stopped}", flush=True)
 
@@ -504,12 +490,6 @@ def main() -> None:
         type=float,
         default=STALL_SECONDS,
         help="Stop when nothing on screen changes for this many seconds",
-    )
-    parser.add_argument(
-        "--deadline",
-        type=float,
-        default=None,
-        help="Stop when the call has run this many seconds. The outputs are still written",
     )
     parser.add_argument("--crf", type=int, default=30, help="Video quality: lower is better")
     parser.add_argument("utterances", nargs="+", help='What the user says. "!..." interrupts')
