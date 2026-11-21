@@ -52,7 +52,11 @@ SIZE = {"width": 1280, "height": 800}
 # The call is quiet when nobody speaks and no agent works for this long.
 QUIET_SECONDS = 4.0
 # One utterance may take this long to be answered in full.
-TURN_TIMEOUT = 240.0
+TURN_TIMEOUT = 120.0
+# Nothing on screen changed for this long: the run has gone wrong. Stop it.
+STALL_SECONDS = 60
+# Exit code for a call that ended early or stalled. The outputs so far are still written.
+STOPPED = 3
 
 # The page's speech APIs, backed by the script. See the module docstring.
 SHIM = """
@@ -296,6 +300,29 @@ async def _wait_quiet(page: Page, limit: float) -> bool:
     return False
 
 
+async def _watch(page: Page, recorder: Recorder, stall: float) -> str:
+    """Return why the call stopped: it ended early, or nothing changed for `stall` seconds."""
+    last: tuple[str, int] | None = None
+    since = time.monotonic()
+    while True:
+        seen = await page.evaluate(
+            """() => ({
+                ended: document.getElementById("voice-panel").hidden,
+                notice: [...document.querySelectorAll(".notice")].map((n) => n.textContent).pop(),
+                screen: document.body.innerText.length + ":"
+                    + document.querySelectorAll("#voice-log-list li").length,
+            })"""
+        )
+        if seen["ended"]:
+            return f"The call ended early. Last notice: {seen['notice'] or 'none'}"
+        now = (seen["screen"], sum(c.start is not None for c in recorder.clips))
+        if now != last:
+            last, since = now, time.monotonic()
+        elif time.monotonic() - since >= stall:
+            return f"Nothing changed on screen for {stall:.0f} s."
+        await asyncio.sleep(1.0)
+
+
 async def _say(page: Page, recorder: Recorder, text: str, wait: bool) -> None:
     interrupt = text.startswith("!")
     text = text.lstrip("!").strip()
@@ -363,15 +390,30 @@ async def record(args: argparse.Namespace) -> None:
             "() => document.getElementById('voice-state').textContent === 'listening'"
         )
         await asyncio.sleep(1.0)
-        for text, later in zip(args.utterances, [*args.utterances[1:], ""], strict=True):
-            # An interruption needs Roylance still speaking, so the call is not left to go quiet.
-            await _say(page, recorder, text, wait=not later.startswith("!"))
-        await asyncio.sleep(2.0)
+
+        async def turns() -> None:
+            for text, later in zip(args.utterances, [*args.utterances[1:], ""], strict=True):
+                # An interruption needs Roylance still speaking, so the call is not left quiet.
+                await _say(page, recorder, text, wait=not later.startswith("!"))
+            await asyncio.sleep(2.0)
+
+        talking = asyncio.create_task(turns())
+        watching = asyncio.create_task(_watch(page, recorder, args.stall))
+        await asyncio.wait({talking, watching}, return_when=asyncio.FIRST_COMPLETED)
+        stopped: str | None = None
+        if watching.done():
+            stopped = watching.result()
+            talking.cancel()
+            print(f"{recorder.now():7.2f}  STOPPED: {stopped}", flush=True)
+        else:
+            watching.cancel()
+            talking.result()
 
         log = await page.locator("#voice-log-list li").all_text_contents()
         session_id = await page.evaluate("() => location.hash.replace(/^#\\/?/, '')")
         await page.screenshot(path=str(out / "end_of_call.png"))
-        await page.locator("#voice-toggle").click()
+        if await page.locator("#voice-panel").is_visible():
+            await page.locator("#voice-toggle").click()
         await asyncio.sleep(1.0)
         await page.screenshot(path=str(out / "after_hang_up.png"), full_page=True)
         seconds = recorder.now()
@@ -388,6 +430,7 @@ async def record(args: argparse.Namespace) -> None:
         "turns": recorder.turns,
         "clips": [{**asdict(c), "path": c.path.name} for c in recorder.clips],
         "page_errors": errors,
+        "stopped": stopped,
         "call_log": log,
     }
     (out / "call.json").write_text(json.dumps(result, indent=1))
@@ -406,6 +449,8 @@ async def record(args: argparse.Namespace) -> None:
         silent.unlink()
         print(f"video: {final} ({final.stat().st_size / 1e6:.1f} MB, {seconds:.0f} s)")
     print(f"details: {out / 'call.json'}")
+    if stopped is not None:
+        raise SystemExit(STOPPED)
 
 
 def main() -> None:
@@ -414,6 +459,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True, help="Folder for the video and details")
     parser.add_argument("--web-fetch", action="store_true", help="Turn the Web Fetch switch on")
     parser.add_argument("--whisper", default="base.en", help="The Whisper model size")
+    parser.add_argument(
+        "--stall",
+        type=float,
+        default=STALL_SECONDS,
+        help="Stop when nothing on screen changes for this many seconds",
+    )
     parser.add_argument("--crf", type=int, default=30, help="Video quality: lower is better")
     parser.add_argument("utterances", nargs="+", help='What the user says. "!..." interrupts')
     asyncio.run(record(parser.parse_args()))
