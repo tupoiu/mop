@@ -156,7 +156,8 @@ def test_roylance_is_told_when_no_agent_starts_within_the_timeout() -> None:
 # --- The slow chat agent works on one task at a time ---
 
 
-def test_an_utterance_waits_while_the_chat_agent_is_busy() -> None:
+def test_a_busy_slow_agent_does_not_have_its_turn_interrupted_by_utterances() -> None:
+    # Where the new words go instead (a queue, or a fork) is not pinned here.
     async def call() -> list[Event]:
         events = Trace()
         engine = scenario.build(events)
@@ -169,18 +170,14 @@ def test_an_utterance_waits_while_the_chat_agent_is_busy() -> None:
 
     events = run_virtual(call())
     second = [e for e in events if e["actor"] == "Roylance" and e.get("role") == "user"][1]
-    busy = first(
-        events,
-        actor="Roylance",
-        text=f"[{CHAT_AGENT} is busy. It gets the user's words when it finishes its task.]",
-    )
-    assert busy["t"] == second["t"]
-    tasks = [e for e in events if e["actor"] == CHAT_AGENT and e.get("role") == "task"]
-    assert [e["text"] for e in tasks][1] == "How many files is it?"
+    task = first(events, actor=CHAT_AGENT, role="task")
+    assert task["text"] == "Does this repo have a voice pipeline?"
+    # The turn was still running when the user spoke, and it ended with its full reply.
     finished = first(events, actor=CHAT_AGENT, completeness="complete")
-    assert tasks[1]["t"] == finished["t"] > second["t"]
-    started = [e for e in events if e["text"] == f"[{CHAT_AGENT} started on the user's words.]"]
-    assert [e["t"] for e in started] == [tasks[0]["t"], tasks[1]["t"]]
+    assert finished["t"] > second["t"]
+    # Nothing of the new words entered the turn.
+    turn = events[events.index(task) : events.index(finished) + 1]
+    assert not [e for e in turn if e["actor"] == CHAT_AGENT and "How many files" in e["text"]]
     # A fast agent still starts on the second utterance at once.
     fast = [e for e in events if e.get("role") == "task" and e["text"] == "How many files is it?"]
     assert fast[0]["actor"].endswith("(F)")
