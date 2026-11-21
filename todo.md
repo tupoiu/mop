@@ -1,0 +1,1 @@
+- Try out the mop app's live voice mode on making the interactive video speed-up tool, or a mock-up of it.
