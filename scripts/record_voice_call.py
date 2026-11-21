@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import contextlib
 import json
 import subprocess
 import time
@@ -55,8 +56,13 @@ QUIET_SECONDS = 4.0
 TURN_TIMEOUT = 120.0
 # Nothing on screen changed for this long: the run has gone wrong. Stop it.
 STALL_SECONDS = 60
-# Exit code for a call that ended early or stalled. The outputs so far are still written.
+# Exit code for a run that stopped early. The outputs so far are still written.
 STOPPED = 3
+
+
+class Stopped(Exception):
+    """The run cannot go on. The message says why."""
+
 
 # The page's speech APIs, backed by the script. See the module docstring.
 SHIM = """
@@ -347,9 +353,50 @@ async def _say(page: Page, recorder: Recorder, text: str, wait: bool) -> None:
     await recorder.taken.wait()
     recorder.taken.clear()
     await asyncio.sleep(clip.seconds + 1.0)
-    if wait:
-        turn["answered_in_full"] = await _wait_quiet(page, TURN_TIMEOUT)
+    if wait and not await _wait_quiet(page, TURN_TIMEOUT):
+        raise Stopped(f"{text[:40]!r} was not answered in {TURN_TIMEOUT:.0f} s.")
     turn["first_word"] = (await _call_state(page))["latency"]
+
+
+async def _limit(seconds: float | None) -> str:
+    """Return when the run has used its time."""
+    if seconds is None:
+        await asyncio.Event().wait()
+    else:
+        await asyncio.sleep(seconds)
+    return f"The run used its {seconds:.0f} s."
+
+
+async def _run(page: Page, recorder: Recorder, args: argparse.Namespace) -> str | None:
+    """Say every utterance. Return why the run stopped early, or None."""
+
+    async def turns() -> None:
+        for text, later in zip(args.utterances, [*args.utterances[1:], ""], strict=True):
+            # An interruption needs Roylance still speaking, so the call is not left quiet.
+            await _say(page, recorder, text, wait=not later.startswith("!"))
+        await asyncio.sleep(2.0)
+
+    talking = asyncio.create_task(turns())
+    others = [
+        asyncio.create_task(_watch(page, recorder, args.stall)),
+        asyncio.create_task(_limit(args.deadline)),
+    ]
+    tasks = [talking, *others]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    for task in others:
+        if task in done:
+            return task.result()
+    error = talking.exception()
+    if isinstance(error, Stopped):
+        return str(error)
+    if error is not None:
+        return f"Error: {error!r}"
+    return None
 
 
 async def record(args: argparse.Namespace) -> None:
@@ -373,49 +420,42 @@ async def record(args: argparse.Namespace) -> None:
         recorder.began = time.monotonic()
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        await page.expose_function("__nextUtterance", recorder.next_utterance)
-        await page.expose_function("__tts", recorder.tts)
-        await page.expose_function("__clipStarted", recorder.clip_started)
-        await page.expose_function("__clipCut", recorder.clip_cut)
-
-        await page.goto(args.url)
-        await page.locator("#new-chat").click()
-        if args.web_fetch:
-            await page.keyboard.press("Control+Shift+P")
-            await page.locator("#palette-input").fill("Toggle Web Fetch")
-            await page.keyboard.press("Enter")
-        await page.locator("#voice-toggle").click()
-        await page.locator(".voice-log summary").click()
-        await page.wait_for_function(
-            "() => document.getElementById('voice-state').textContent === 'listening'"
-        )
-        await asyncio.sleep(1.0)
-
-        async def turns() -> None:
-            for text, later in zip(args.utterances, [*args.utterances[1:], ""], strict=True):
-                # An interruption needs Roylance still speaking, so the call is not left quiet.
-                await _say(page, recorder, text, wait=not later.startswith("!"))
-            await asyncio.sleep(2.0)
-
-        talking = asyncio.create_task(turns())
-        watching = asyncio.create_task(_watch(page, recorder, args.stall))
-        await asyncio.wait({talking, watching}, return_when=asyncio.FIRST_COMPLETED)
         stopped: str | None = None
-        if watching.done():
-            stopped = watching.result()
-            talking.cancel()
-            print(f"{recorder.now():7.2f}  STOPPED: {stopped}", flush=True)
-        else:
-            watching.cancel()
-            talking.result()
+        try:
+            await page.expose_function("__nextUtterance", recorder.next_utterance)
+            await page.expose_function("__tts", recorder.tts)
+            await page.expose_function("__clipStarted", recorder.clip_started)
+            await page.expose_function("__clipCut", recorder.clip_cut)
 
-        log = await page.locator("#voice-log-list li").all_text_contents()
-        session_id = await page.evaluate("() => location.hash.replace(/^#\\/?/, '')")
-        await page.screenshot(path=str(out / "end_of_call.png"))
-        if await page.locator("#voice-panel").is_visible():
+            await page.goto(args.url)
+            await page.locator("#new-chat").click()
+            if args.web_fetch:
+                await page.keyboard.press("Control+Shift+P")
+                await page.locator("#palette-input").fill("Toggle Web Fetch")
+                await page.keyboard.press("Enter")
             await page.locator("#voice-toggle").click()
-        await asyncio.sleep(1.0)
-        await page.screenshot(path=str(out / "after_hang_up.png"), full_page=True)
+            await page.locator(".voice-log summary").click()
+            await page.wait_for_function(
+                "() => document.getElementById('voice-state').textContent === 'listening'"
+            )
+            await asyncio.sleep(1.0)
+            stopped = await _run(page, recorder, args)
+        except Exception as error:
+            stopped = f"Error before the call: {error!r}"
+        if stopped is not None:
+            print(f"{recorder.now():7.2f}  STOPPED: {stopped}", flush=True)
+
+        # Keep what was recorded, whatever happened. Each step may fail on a broken page.
+        log: list[str] = []
+        session_id = ""
+        with contextlib.suppress(Exception):
+            log = await page.locator("#voice-log-list li").all_text_contents()
+            session_id = await page.evaluate("() => location.hash.replace(/^#\\/?/, '')")
+            await page.screenshot(path=str(out / "end_of_call.png"))
+            if await page.locator("#voice-panel").is_visible():
+                await page.locator("#voice-toggle").click()
+            await asyncio.sleep(1.0)
+            await page.screenshot(path=str(out / "after_hang_up.png"), full_page=True)
         seconds = recorder.now()
         video = page.video
         await context.close()
@@ -464,6 +504,12 @@ def main() -> None:
         type=float,
         default=STALL_SECONDS,
         help="Stop when nothing on screen changes for this many seconds",
+    )
+    parser.add_argument(
+        "--deadline",
+        type=float,
+        default=None,
+        help="Stop when the call has run this many seconds. The outputs are still written",
     )
     parser.add_argument("--crf", type=int, default=30, help="Video quality: lower is better")
     parser.add_argument("utterances", nargs="+", help='What the user says. "!..." interrupts')
