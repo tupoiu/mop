@@ -53,20 +53,30 @@ wool wren yarn yarrow yeast yew yoke zenith zephyr zinc zither
   .split(/\s+/)
   .filter(Boolean);
 
-// Distinct words.
-export function randomWords(count = 5) {
-  const picked = new Set();
-  while (picked.size < Math.min(count, WORDS.length)) {
-    picked.add(WORDS[Math.floor(Math.random() * WORDS.length)]);
-  }
-  return [...picked];
+// One word that is not in `taken`.
+export function randomWord(taken = []) {
+  const free = WORDS.filter((word) => !taken.includes(word));
+  return free[Math.floor(Math.random() * free.length)];
 }
 
-// Add a "Random words: …" line to a textarea, leaving what is already typed.
-export function addRandomWords(input, count = 5) {
-  const line = `Random words: ${randomWords(count).join(", ")}`;
+// Per textarea: the text after the last press, and the words in its list.
+const lists = new WeakMap();
+
+// Add one random word to a textarea, leaving what is already typed.
+// The first press adds "fish" on its own line. Each later press extends the list: "fish, sprout".
+// An edit to the text ends the list. The next press starts a new one.
+export function addRandomWords(input) {
+  const list = lists.get(input);
   const text = input.value.replace(/\s+$/, "");
-  input.value = text ? `${text}\n\n${line}` : line;
+  let words;
+  if (list && list.text === text) {
+    words = [...list.words, randomWord(list.words)];
+    input.value = `${text}, ${words.at(-1)}`;
+  } else {
+    words = [randomWord()];
+    input.value = text ? `${text}\n\n${words[0]}` : words[0];
+  }
+  lists.set(input, { text: input.value, words });
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.focus();
 }

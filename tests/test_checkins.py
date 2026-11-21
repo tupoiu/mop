@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 
 import httpx
@@ -70,8 +70,14 @@ async def db_path(tmp_path: Path) -> Path:
 async def _next(
     db_path: Path, session_id: str, message_count: int, now: datetime
 ) -> checkins.Checkin | None:
-    done = await sqlite_dal.acknowledged_checkins(db_path, session_id, checkins.day_key(now))
-    return checkins.next_checkin(done, late_window=LATE, message_count=message_count, now=now)
+    day = checkins.day_key(now)
+    return checkins.next_checkin(
+        await sqlite_dal.acknowledged_checkins(db_path, session_id, day),
+        await sqlite_dal.muted_checkins(db_path, session_id, day),
+        late_window=LATE,
+        message_count=message_count,
+        now=now,
+    )
 
 
 async def test_acknowledged_checkin_stays_away_for_the_night(db_path: Path) -> None:
@@ -110,6 +116,34 @@ async def test_the_next_kind_shows_after_the_first_is_acknowledged(db_path: Path
     )
 
 
+async def test_a_checkin_is_muted_for_five_minutes_and_only_once(db_path: Path) -> None:
+    async def due(now: datetime) -> tuple[CheckinKind, bool] | None:
+        found = await _next(db_path, "a", 3, now)
+        return (found.kind, found.can_mute) if found else None
+
+    start = _uk(9, 23)
+    assert await due(start) == (CheckinKind.PLACE, True)
+
+    await sqlite_dal.mute_checkin(db_path, CheckinKind.PLACE, "a", start)
+    assert await due(start + timedelta(minutes=4, seconds=59)) is None
+    assert await due(start + timedelta(minutes=5)) == (CheckinKind.PLACE, False)
+
+    # A second mute does not start a new five minutes.
+    await sqlite_dal.mute_checkin(db_path, CheckinKind.PLACE, "a", start + timedelta(minutes=6))
+    assert await due(start + timedelta(minutes=7)) == (CheckinKind.PLACE, False)
+
+    # The next night is a new check-in.
+    assert await due(_uk(10, 23)) == (CheckinKind.PLACE, True)
+
+
+async def test_a_muted_checkin_lets_the_next_kind_show(db_path: Path) -> None:
+    now = _uk(9, 23)
+    await sqlite_dal.mute_checkin(db_path, CheckinKind.PLACE, "a", now)
+    found = await _next(db_path, "a", 40, now)
+    assert found is not None
+    assert (found.kind, found.can_mute) == (CheckinKind.DRIFT, True)
+
+
 # ----- routes -----
 
 
@@ -146,13 +180,24 @@ async def test_checkin_route_asks_then_stays_quiet_after_ack(
     sid = (await create_session(tmp_path / "test.db")).id
 
     first = (await client.get(f"/api/sessions/{sid}/checkin")).json()
-    assert first == {"checkin": {"kind": "place", "question": "Are you in the right place?"}}
+    assert first == {
+        "checkin": {"kind": "place", "question": "Are you in the right place?", "can_mute": True}
+    }
 
     ack = await client.post(f"/api/sessions/{sid}/checkin/place/ack")
     assert ack.status_code == 204
 
     after = (await client.get(f"/api/sessions/{sid}/checkin")).json()
     assert after["checkin"] is None or after["checkin"]["kind"] != "place"
+
+
+async def test_checkin_route_mutes_once(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    sid = (await create_session(tmp_path / "test.db")).id
+
+    assert (await client.post(f"/api/sessions/{sid}/checkin/place/mute")).status_code == 204
+    muted = (await client.get(f"/api/sessions/{sid}/checkin")).json()
+    assert muted["checkin"] is None or muted["checkin"]["kind"] != "place"
+    assert (await client.post("/api/sessions/nope/checkin/place/mute")).status_code == 404
 
 
 async def test_checkin_route_counts_text_messages_for_drift(

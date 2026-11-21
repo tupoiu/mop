@@ -15,6 +15,8 @@ It never records an answer and never repeats a question the same day.
 - If one is due, a strip appears above the composer with the question and one button,
   "I've thought about it". Send is blocked until the button is pressed. That is the stop.
 - Pressing it stores an acknowledgement. The same check-in does not come back that day.
+- A second button, "mute (5m)", hides the question and frees Send for 5 minutes. Then the question
+  comes back, without the mute button. A check-in can be muted once: once per kind, scope and day.
 - At most one check-in shows at a time. Priority is the table order.
 
 | Kind | When (UK time) | Question |
@@ -31,14 +33,17 @@ It never records an answer and never repeats a question the same day.
 
 ## API
 
-- `GET /api/sessions/{id}/checkin` -> `{"checkin": {"kind", "question"} | null}`.
+- `GET /api/sessions/{id}/checkin` -> `{"checkin": {"kind", "question", "can_mute"} | null}`.
 - `POST /api/sessions/{id}/checkin/{kind}/ack` -> 204.
+- `POST /api/sessions/{id}/checkin/{kind}/mute` -> 204. A second mute of the same check-in changes nothing.
 
 ## Storage
 
 ```
 ally_checkins(kind TEXT, scope TEXT, day TEXT, acknowledged_at TEXT NOT NULL,
               PRIMARY KEY (kind, scope, day))
+ally_checkin_mutes(kind TEXT, scope TEXT, day TEXT, muted_at TEXT NOT NULL,
+                   PRIMARY KEY (kind, scope, day))
 ```
 
 `scope` is the chat id for `drift` and empty for the rest.

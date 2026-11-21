@@ -109,6 +109,13 @@ CREATE TABLE IF NOT EXISTS ally_checkins (
     acknowledged_at  TEXT NOT NULL,
     PRIMARY KEY (kind, scope, day)
 );
+CREATE TABLE IF NOT EXISTS ally_checkin_mutes (
+    kind      TEXT NOT NULL,
+    scope     TEXT NOT NULL,
+    day       TEXT NOT NULL,
+    muted_at  TEXT NOT NULL,
+    PRIMARY KEY (kind, scope, day)
+);
 """
 
 
@@ -613,6 +620,31 @@ async def acknowledged_checkins(path: Path, session_id: str, day: str) -> set[Ch
         )
         rows = await cursor.fetchall()
     return {CheckinKind(r[0]) for r in rows if r[0] in CheckinKind}
+
+
+async def mute_checkin(
+    path: Path, kind: CheckinKind, session_id: str, now: datetime | None = None
+) -> None:
+    """Hide the check-in for ``checkins.MUTE_FOR``. Only the first mute of a check-in counts."""
+    stamp = (now or datetime.now(UTC)).isoformat()
+    async with _connect(path) as conn:
+        await conn.execute(
+            "INSERT OR IGNORE INTO ally_checkin_mutes (kind, scope, day, muted_at) "
+            "VALUES (?, ?, ?, ?)",
+            (kind.value, checkins.scope_of(kind, session_id), checkins.day_key(now), stamp),
+        )
+        await conn.commit()
+
+
+async def muted_checkins(path: Path, session_id: str, day: str) -> dict[CheckinKind, datetime]:
+    """When each check-in of ``day`` was muted, for this chat or for all chats."""
+    async with _connect(path) as conn:
+        cursor = await conn.execute(
+            "SELECT kind, muted_at FROM ally_checkin_mutes WHERE day = ? AND scope IN ('', ?)",
+            (day, session_id),
+        )
+        rows = await cursor.fetchall()
+    return {CheckinKind(r[0]): datetime.fromisoformat(r[1]) for r in rows if r[0] in CheckinKind}
 
 
 # ---------------------------------------------------------------------------

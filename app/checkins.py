@@ -1,7 +1,7 @@
 """Ally check-ins: one leading question at certain moments. No model call.
 
 See ``specs/ally-checkins/spec.md``. The rules are pure functions of the clock
-and the chat's message count. Acknowledgements are stored per day in ``app.sqlite_dal``.
+and the chat's message count. Acknowledgements and mutes are stored per day in ``app.sqlite_dal``.
 """
 
 from dataclasses import dataclass
@@ -13,6 +13,7 @@ _UK_ZONE = ZoneInfo("Europe/London")
 # The day turns over at 05:00, so 23:30 and 01:00 belong to the same night.
 _DAY_STARTS = timedelta(hours=5)
 DRIFT_MESSAGE_COUNT = 40
+MUTE_FOR = timedelta(minutes=5)
 
 
 class CheckinKind(StrEnum):
@@ -38,6 +39,8 @@ QUESTIONS: dict[CheckinKind, str] = {
 class Checkin:
     kind: CheckinKind
     question: str
+    # False after the one mute of this check-in was used.
+    can_mute: bool
 
 
 @dataclass(frozen=True)
@@ -92,13 +95,20 @@ def due_kinds(
 
 def next_checkin(
     acknowledged: set[CheckinKind],
+    muted: dict[CheckinKind, datetime],
     *,
     late_window: Window,
     message_count: int,
     now: datetime | None = None,
 ) -> Checkin | None:
-    """The first due check-in not in ``acknowledged``, if any."""
+    """The first due check-in that is not acknowledged today and not muted now, if any.
+
+    ``muted`` says when each check-in of the day was muted.
+    """
+    moment = now or datetime.now(UTC)
     for kind in due_kinds(late_window, message_count, now):
-        if kind not in acknowledged:
-            return Checkin(kind=kind, question=QUESTIONS[kind])
+        muted_at = muted.get(kind)
+        if kind in acknowledged or (muted_at is not None and moment < muted_at + MUTE_FOR):
+            continue
+        return Checkin(kind=kind, question=QUESTIONS[kind], can_mute=muted_at is None)
     return None

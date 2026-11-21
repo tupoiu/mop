@@ -14,6 +14,7 @@ api = APIRouter(prefix="/api")
 class CheckinOut(TypedDict):
     kind: str
     question: str
+    can_mute: bool
 
 
 class CheckinResponse(TypedDict):
@@ -35,19 +36,29 @@ async def _get_checkin(request: Request, session_id: str) -> CheckinResponse:
     db = settings.conversations_db_path
     late = ally.parse_late_window(settings.ally_late_window)
     metrics = ally.compute_metrics(await list_messages(db, session_id))
-    acknowledged = await sqlite_dal.acknowledged_checkins(db, session_id, checkins.day_key())
+    day = checkins.day_key()
     due = checkins.next_checkin(
-        acknowledged,
+        await sqlite_dal.acknowledged_checkins(db, session_id, day),
+        await sqlite_dal.muted_checkins(db, session_id, day),
         late_window=Window(late.start, late.end),
         message_count=metrics.message_count,
     )
     if due is None:
         return CheckinResponse(checkin=None)
-    return CheckinResponse(checkin=CheckinOut(kind=due.kind.value, question=due.question))
+    return CheckinResponse(
+        checkin=CheckinOut(kind=due.kind.value, question=due.question, can_mute=due.can_mute)
+    )
 
 
 @api.post("/sessions/{session_id}/checkin/{kind}/ack", status_code=status.HTTP_204_NO_CONTENT)
 async def _ack_checkin(request: Request, session_id: str, kind: CheckinKind) -> Response:
     settings = await _require_session(request, session_id)
     await sqlite_dal.acknowledge_checkin(settings.conversations_db_path, kind, session_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@api.post("/sessions/{session_id}/checkin/{kind}/mute", status_code=status.HTTP_204_NO_CONTENT)
+async def _mute_checkin(request: Request, session_id: str, kind: CheckinKind) -> Response:
+    settings = await _require_session(request, session_id)
+    await sqlite_dal.mute_checkin(settings.conversations_db_path, kind, session_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

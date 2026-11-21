@@ -37,5 +37,5 @@ How messages are drawn, live and from history. Code: `frontend/transcript.js`,
 
 - Alt+Up / Alt+Down: the chat above / below in the sidebar. No wrap at the ends.
 - Ctrl+PageUp / Ctrl+PageDown do the same where the browser passes them on. Chrome and Firefox keep them for their own tabs.
-- `+ random words` under the composer adds a line `Random words: a, b, c, d, e` to the message. The list is `frontend/words.js`.
+- `+ random words` under the composer adds one word per press. The first press adds a line `a`. Each later press extends it: `a, b`. An edit to the message ends the list. The list is `frontend/words.js`.
 - Both are also palette commands.

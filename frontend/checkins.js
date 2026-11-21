@@ -4,6 +4,8 @@
 import { api } from "./api.js";
 import { state } from "./state.js";
 
+const MUTE_MS = 5 * 60 * 1000;
+
 // The check-in on screen: { sessionId, kind }, or null.
 let open = null;
 
@@ -18,6 +20,7 @@ function strip() {
 function show(sessionId, checkin) {
   open = { sessionId, kind: checkin.kind };
   document.getElementById("checkin-question").textContent = checkin.question;
+  document.getElementById("checkin-mute").hidden = !checkin.can_mute;
   strip().hidden = false;
   document.getElementById("composer-send").disabled = true;
   document.getElementById("checkin-ack").focus();
@@ -53,8 +56,24 @@ async function acknowledge() {
   }
 }
 
+// Hide the question for 5 minutes. The server allows this once per check-in.
+async function mute() {
+  const { sessionId, kind } = open;
+  hide();
+  document.getElementById("composer-input").focus();
+  try {
+    await api("POST", `/api/sessions/${sessionId}/checkin/${kind}/mute`);
+  } catch {
+    return; // Not stored: the question comes back after the next turn.
+  }
+  setTimeout(() => {
+    if (state.activeSessionId === sessionId) ask(sessionId);
+  }, MUTE_MS);
+}
+
 export function watchCheckins() {
   document.getElementById("checkin-ack").addEventListener("click", acknowledge);
+  document.getElementById("checkin-mute").addEventListener("click", mute);
   // A reply just ended: the natural pause to ask in.
   document.addEventListener("mop:turn-end", (e) => ask(e.detail));
 }
