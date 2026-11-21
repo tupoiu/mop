@@ -133,6 +133,35 @@ def test_escape_hangs_up(page: Page, stub_url: str) -> None:
     _wait_equal(lambda: _types(stub_url), ["hangup"])
 
 
+def test_a_checkin_ends_the_call_only_if_unanswered_for_two_minutes(
+    page: Page, stub_url: str
+) -> None:
+    page.clock.install()
+    _open(page, stub_url)
+    voice = page.locator("#voice-toggle")
+    panel = page.locator("#voice-panel")
+
+    # Answered in time: the call goes on.
+    voice.click()
+    expect(page.locator("#voice-state")).to_have_text("listening")
+    page.evaluate("() => document.dispatchEvent(new CustomEvent('mop:checkin-open'))")
+    page.clock.run_for("01:00")
+    expect(panel).to_be_visible()
+    page.evaluate("() => document.dispatchEvent(new CustomEvent('mop:checkin-close'))")
+    page.clock.run_for("02:00")
+    expect(panel).to_be_visible()
+
+    # Unanswered: after 2 minutes the call ends with an error.
+    page.evaluate("() => document.dispatchEvent(new CustomEvent('mop:checkin-open'))")
+    page.clock.run_for("01:59")
+    expect(panel).to_be_visible()
+    page.clock.run_for("00:02")
+    expect(panel).to_be_hidden()
+    expect(page.locator(".notice.error").last).to_have_text(
+        "Voice call ended: the check-in was not answered in 2 minutes."
+    )
+
+
 def test_space_cuts_roylance_off_and_opens_the_microphone(page: Page, stub_url: str) -> None:
     page.add_init_script("localStorage.setItem('mop-voice-duplex', 'off')")
     _open(page, stub_url)

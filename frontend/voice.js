@@ -25,6 +25,8 @@ const SPEECH_RATE = 1.3;
 const HEARING_REPEAT_MS = 10000;
 const LOG_LIMIT = 300;
 const DUPLEX_KEY = "mop-voice-duplex";
+// A check-in that opens during a call ends the call if it is not answered in time.
+const CHECKIN_ANSWER_MS = 120_000;
 
 // Markdown is for the eye. Speech gets the words only.
 export function speakable(markdown) {
@@ -147,6 +149,7 @@ export function watchVoice() {
   // speech_start was sent and the utterance has not been.
   let userSpeaking = false;
   let listenTimer = null;
+  let checkinTimer = null;
   let speechTimer = null;
   let floorTakenAt = 0;
   let starting = false;
@@ -363,6 +366,7 @@ export function watchVoice() {
     userSpeaking = false;
     panel.hide();
     if (state.activeSessionId === ended.sessionId) endTurn();
+    clearTimeout(checkinTimer);
     if (notice) addNotice(notice, { error: true });
     render();
   }
@@ -388,8 +392,14 @@ export function watchVoice() {
     }
   });
   document.addEventListener("mop:checkin-open", () => {
-    hangUp("Voice call ended: the check-in needs an answer first.");
+    if (!call) return;
+    clearTimeout(checkinTimer);
+    checkinTimer = setTimeout(
+      () => hangUp("Voice call ended: the check-in was not answered in 2 minutes."),
+      CHECKIN_ANSWER_MS,
+    );
   });
+  document.addEventListener("mop:checkin-close", () => clearTimeout(checkinTimer));
   // A focused button is pressed on keyup. The call keeps Space for itself.
   document.addEventListener("keyup", (e) => {
     if (call && e.key === " " && e.target instanceof HTMLButtonElement) e.preventDefault();

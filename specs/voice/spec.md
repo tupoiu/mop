@@ -27,7 +27,8 @@ on the full answer. Source: `roadmap/INTENT-interactive-voice-call.md` and ROADM
   so it is closed during speech, and Space interrupts.
 - The call panel shows the state, the last line, the agents with the busy ones marked,
   the time to the first spoken word, and a log of the engine's events.
-- An ally check-in ends the call. A voice call cannot acknowledge it.
+- An ally check-in does not stop the call. If it is not answered or muted in 2 minutes,
+  the call ends with an error notice.
 - The end of the call stops Chat's turn in progress. The part of the reply that was
   written is kept, as with Stop.
 
