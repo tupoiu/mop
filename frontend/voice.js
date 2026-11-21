@@ -134,7 +134,8 @@ export function watchVoice() {
     return;
   }
   const duplex = document.getElementById("voice-duplex");
-  duplex.checked = stored(DUPLEX_KEY) === "on";
+  // On unless turned off: most calls are made with headphones.
+  duplex.checked = stored(DUPLEX_KEY) !== "off";
   duplex.addEventListener("change", () => store(DUPLEX_KEY, duplex.checked ? "on" : "off"));
   const panel = createPanel();
 

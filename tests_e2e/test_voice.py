@@ -79,6 +79,8 @@ def _types(stub_url: str) -> list[object]:
 
 
 def test_a_spoken_question_is_answered_aloud_and_on_screen(page: Page, stub_url: str) -> None:
+    # On speakers: the microphone is closed while Roylance speaks.
+    page.add_init_script("localStorage.setItem('mop-voice-duplex', 'off')")
     _open(page, stub_url)
     page.evaluate("() => window.__heard.push('what is the tide doing')")
 
@@ -132,6 +134,7 @@ def test_escape_hangs_up(page: Page, stub_url: str) -> None:
 
 
 def test_space_cuts_roylance_off_and_opens_the_microphone(page: Page, stub_url: str) -> None:
+    page.add_init_script("localStorage.setItem('mop-voice-duplex', 'off')")
     _open(page, stub_url)
     page.evaluate(
         "() => { window.__heard.push('what is the tide doing'); window.__holdSpeech = true; }"
@@ -161,7 +164,7 @@ def test_space_cuts_roylance_off_and_opens_the_microphone(page: Page, stub_url: 
 
 
 def test_with_headphones_talking_cuts_roylance_off(page: Page, stub_url: str) -> None:
-    page.add_init_script("localStorage.setItem('mop-voice-duplex', 'on')")
+    # Headphones are the default.
     _open(page, stub_url)
     page.evaluate(
         "() => { window.__heard.push('what is the tide doing'); window.__holdSpeech = true; }"

@@ -22,9 +22,9 @@ on the full answer. Source: `roadmap/INTENT-interactive-voice-call.md` and ROADM
 - A typed message and a spoken one do not run at the same time. The later one waits.
 - Space, or `interrupt` in the call panel, stops Roylance and opens the microphone.
   Roylance is told what you heard before the cut.
-- With `headphones` ticked, the microphone stays open while Roylance speaks, and
-  talking interrupts it. Without headphones the microphone would hear Roylance, so by
-  default it is closed during speech.
+- `headphones` is ticked by default. The microphone stays open while Roylance speaks,
+  and talking interrupts it. Untick it on speakers: the microphone would hear Roylance,
+  so it is closed during speech, and Space interrupts.
 - The call panel shows the state, the last line, the agents with the busy ones marked,
   the time to the first spoken word, and a log of the engine's events.
 - An ally check-in ends the call. A voice call cannot acknowledge it.
