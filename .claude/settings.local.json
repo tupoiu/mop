@@ -4,5 +4,6 @@
       "Skill(kiro-spec-status)",
       "Skill(kiro-spec-status:*)"
     ]
-  }
+  },
+  "outputStyle": "Concise"
 }
