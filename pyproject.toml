@@ -84,6 +84,7 @@ select = [
 # Command-line scripts report to stdout.
 "scripts/**" = ["T20"]
 "cities-project/**" = ["T20"]
+"research/voice/stt_latency/*.py" = ["T20"]
 
 [tool.deptry]
 # cities-project is a workspace member with its own dependency list.
