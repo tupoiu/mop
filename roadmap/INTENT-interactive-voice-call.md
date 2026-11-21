@@ -89,3 +89,25 @@ In the long term, I want this voice mode to be able to be used to rapidly iterat
 I think in general, a lot of the problems that we have will be abated when we have smarter models, or hidden. So testing with bad models can show problems that still exist with fast models but would be papered over.
 
 **Claude's reading of the above:** keep cheap, weak models in the test runs on purpose. They expose design faults (repeated speech, false contradictions, lost facts) that a smarter model would hide but not remove.
+
+### Citations
+
+I feel like the true thing we actually want is that "The voice model should know what it's cited (with a paper trail in can easily look up)".
+
+I feel like the paper trail is good in certain circumstances, but it could be bad if we have like a piece of text where not everything is like directly reasoned from facts. So as in, if it's like something where people say it's generally agreed upon in the literature that tax rises decrease economic activity or something like this, then we don't really want to just cite that unless they go on further to like justify that statement kind of thing. So I don't really know if the paper trail is actually a good thing. I mean, the easiest way of doing it is just having the whole context there, right? Which is maybe what we should do. I guess it's just a matter of latency.
+
+### Latency in practice
+
+We should know how fast the fast agent, the slow agent, and the reporter are in a practical setting, based on sensible model choices.
+
+### Contraptions
+
+Voice mode should work with contraptions, so that we have the capability of instant mock-ups from voice.
+
+### Working practices
+
+Use Opus for anything that writes code or makes decisions. For the mop app itself, use cheap models to test the app. I have a Claude subscription, so the Claude Code backend is also cheap.
+
+Logging and observability are cheap for this app, which doesn't have very many users. We can comfortably use up to 2 gigabytes of space for logging for something like this. The 2 gigabyte figure doesn't need to be enforced.
+
+For testing, we should put the test at the level where the behaviour is. In general they have a phrase at Google: don't mock what you can test. This doesn't mean don't mock anything. For example, an external network boundary is sensible to mock for some tests, for integration tests for example. But if, from a test execution speed point of view, it's cheap to use the real thing, and it will give a test that matches the intent of what we want, then do that.
