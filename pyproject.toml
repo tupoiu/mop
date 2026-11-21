@@ -202,7 +202,7 @@ layers = [
     "backends",
     "tools",
     "sqlite_dal | config",
-    "blocks | checkins | questions | snippet | system_prompt",
+    "blocks | checkins | questions | server_log | snippet | system_prompt",
     "events",
 ]
 # A new module must be given a layer.

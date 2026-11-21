@@ -21,8 +21,17 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 from typing_extensions import TypedDict
+from uvicorn.logging import AccessFormatter, DefaultFormatter
 
-from app import agent, block_routes, checkin_routes, question_routes, tools, voice_routes
+from app import (
+    agent,
+    block_routes,
+    checkin_routes,
+    question_routes,
+    server_log,
+    tools,
+    voice_routes,
+)
 from app.backends import get_backend
 from app.backends.base import WebAccess
 from app.config import Settings, load_settings
@@ -347,6 +356,15 @@ def _show_app_logs() -> None:
         return  # Logging is configured elsewhere.
     app_logger.handlers = list(logging.getLogger("uvicorn").handlers)
     app_logger.setLevel(logging.getLogger("uvicorn.error").getEffectiveLevel())
+    # Uvicorn's console lines have no time. Add it.
+    for handler in logging.getLogger("uvicorn").handlers:
+        handler.setFormatter(DefaultFormatter("%(asctime)s %(levelprefix)s %(message)s"))
+    for handler in logging.getLogger("uvicorn.access").handlers:
+        handler.setFormatter(
+            AccessFormatter(
+                '%(asctime)s %(levelprefix)s %(client_addr)s - "%(request_line)s" %(status_code)s'
+            )
+        )
 
 
 @asynccontextmanager
@@ -364,6 +382,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     _show_app_logs()
     settings: Settings = load_settings()
+    logger.info("Server log: %s", server_log.log_to_file(settings.log_dir))
     logger.info(
         "Settings loaded (backend=%s, model=%s, db=%s)",
         settings.agent_backend,

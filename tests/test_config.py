@@ -21,6 +21,7 @@ def _clean_env(monkeypatch):
         "VOICE_FAST_MODEL",
         "VOICE_REPORTER_MODEL",
         "VOICE_LOG_DIR",
+        "LOG_DIR",
     ):
         monkeypatch.delenv(var, raising=False)
 
