@@ -1,2 +1,3 @@
 - Try out the mop app's live voice mode on making the interactive video speed-up tool, or a mock-up of it.
 - Replace Chrome speech recognition with server-side STT (cascaded): `specs/voice/speech-recognition.md`.
+- Claude ideas on how to solve the repeating: `research/voice/repeating-claude-ideas.md`.
