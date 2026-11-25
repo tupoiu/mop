@@ -43,6 +43,10 @@ without a search.
 Run a stronger model over the fast agents' reports if the latency allows. The user
 expects Haiku 6 to fix the 20:26 case on its own.
 
+Measured on 2026-11-25 in `model_choice/results.md`. Gemini 4 Hydrogen at low effort passed 53 of 54
+replayed checks, for 0.36 s more median latency. Opus 5.5 and Sonnet 5.5 did not stop the repeating.
+The prompt changes above did not stop a fast agent reporting the user's own words. The engine rule does.
+
 ### The summary route (runs 4, 5b)
 
 Give the summary agent all of Roylance's spoken lines, not the last 3, so it can leave

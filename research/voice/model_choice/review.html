@@ -1,0 +1,400 @@
+<title>Roylance Model Choice</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. Verdict, the call moment, the chart, actions, then folded detail. */
+:root {
+  --bg: #f7f8fa;
+  --panel: #ffffff;
+  --ink: #111318;
+  --ink-2: #4a4f5a;
+  --ink-3: #737885;
+  --rule: #e1e4ea;
+  --accent: #2a78d6;
+  --accent-soft: #e7f0fb;
+  --dot: #a3a8b3;
+  --good: #1f7a3d;
+  --bad: #b3372f;
+  --font-display: "Instrument Sans", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161a; --panel: #1c1f24; --ink: #eef0f3; --ink-2: #b9bec8; --ink-3: #8d93a0;
+    --rule: #2e333b; --accent: #3987e5; --accent-soft: #1d2c40; --dot: #6b717d;
+    --good: #4cc274; --bad: #ef7a70; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14161a; --panel: #1c1f24; --ink: #eef0f3; --ink-2: #b9bec8; --ink-3: #8d93a0;
+  --rule: #2e333b; --accent: #3987e5; --accent-soft: #1d2c40; --dot: #6b717d;
+  --good: #4cc274; --bad: #ef7a70; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 var(--font-body); }
+.wrap {
+  max-width: 860px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 72px;
+  display: grid; gap: 40px;
+}
+.wrap > * { min-width: 0; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.12; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 22px; font-weight: 600; }
+h3 { font-size: 16px; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+.hero { display: grid; gap: 14px; }
+.lede { font-size: 17px; color: var(--ink-2); }
+.figures { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-top: 6px; }
+.figure { display: grid; gap: 2px; }
+.figure b { font-family: var(--font-display); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.figure span { font-size: 13px; color: var(--ink-3); }
+.figure.win b { color: var(--accent); }
+section { display: grid; gap: 14px; }
+.note { font-size: 13px; color: var(--ink-3); }
+
+/* The call moment */
+.call { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+.call-context { padding: 16px 18px; display: grid; gap: 8px; border-bottom: 1px solid var(--rule); }
+.line { display: grid; grid-template-columns: 88px 1fr; gap: 10px; font-size: 14px; }
+.line .who { color: var(--ink-3); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; padding-top: 2px; }
+.line q { quotes: "\201C" "\201D"; }
+.replies { display: grid; }
+.reply { display: grid; grid-template-columns: 170px 1fr 64px; gap: 12px; padding: 12px 18px; align-items: baseline; border-top: 1px solid var(--rule); }
+.reply:first-child { border-top: 0; }
+.reply .model { font-weight: 600; font-size: 14px; }
+.reply .model small { display: block; font-weight: 400; color: var(--ink-3); font-size: 12px; }
+.reply .said { font-family: var(--font-mono); font-size: 13.5px; }
+.reply .said.silent { color: var(--ink-3); font-style: italic; font-family: var(--font-body); }
+.reply .t { font-variant-numeric: tabular-nums; color: var(--ink-3); font-size: 13px; text-align: right; }
+.reply.win { background: var(--accent-soft); }
+.verdict { font-size: 12px; font-weight: 600; margin-left: 6px; }
+.verdict.ok { color: var(--good); }
+.verdict.no { color: var(--bad); }
+.moments { display: grid; gap: 18px; }
+
+/* Chart */
+.chart-box { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 10px 6px; position: relative; overflow-x: auto; }
+.chart-box svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.chart-box text { font-family: var(--font-body); }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12.5px; line-height: 1.45; padding: 8px 10px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 12px)); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); padding: 4px 8px 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+
+/* Actions */
+.actions { display: grid; gap: 12px; counter-reset: act; }
+.action { display: grid; grid-template-columns: 28px 1fr; gap: 10px; }
+.action::before { counter-increment: act; content: counter(act); font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--accent); line-height: 1.4; }
+.action div { display: grid; gap: 2px; }
+.action p { color: var(--ink-2); }
+code { font-family: var(--font-mono); font-size: 0.9em; background: var(--accent-soft); padding: 1px 4px; border-radius: 4px; }
+
+/* Tables */
+.table-box { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-size: 12px; font-weight: 600; color: var(--ink-3); vertical-align: bottom; white-space: normal; }
+tr:last-child td { border-bottom: 0; }
+tr.win td { background: var(--accent-soft); font-weight: 600; }
+td.pass { color: var(--good); }
+td.fail { color: var(--bad); }
+
+/* Folded detail */
+details { border-top: 1px solid var(--rule); padding-top: 12px; }
+details > summary { cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 17px; list-style: none; display: flex; gap: 10px; align-items: baseline; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: "+"; color: var(--accent); font-weight: 700; width: 14px; }
+details[open] > summary::before { content: "\2212"; }
+details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.fold { display: grid; gap: 12px; padding: 14px 0 4px 24px; }
+.fold ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 70ch; }
+.folds { display: grid; gap: 14px; }
+
+@media (max-width: 620px) {
+  .reply { grid-template-columns: 1fr 56px; }
+  .reply .said { grid-column: 1 / -1; grid-row: 2; }
+  .line { grid-template-columns: 1fr; gap: 0; }
+  .fold { padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">Voice call · model choice · 25 Nov 2026</div>
+    <h1>Gemini 4 Hydrogen stops Roylance repeating itself</h1>
+    <p class="lede">I replayed real model calls from two voice calls against 19 model settings. At low reasoning effort, Gemini 4 Hydrogen passed 53 of 54 checks for repeating. Haiku 5.5, the model in use, passed 10 of 27. Opus 5.5 and Sonnet 5.5 did not fix it either.</p>
+    <div class="figures">
+      <div class="figure win"><b>53 / 54</b><span>checks passed, Hydrogen low</span></div>
+      <div class="figure"><b>10 / 27</b><span>checks passed, Haiku 5.5</span></div>
+      <div class="figure"><b>+0.36 s</b><span>median reply time vs Haiku</span></div>
+      <div class="figure"><b>$3.39</b><span>per 1,000 model calls (Haiku $0.34)</span></div>
+    </div>
+  </header>
+
+  <section>
+    <h2>The same moment, four models</h2>
+    <div class="moments">
+      <div class="call">
+        <div class="call-context">
+          <div class="line"><span class="who">Roylance</span><span><q>Noted, a video path that speeds up static stretches, with the speed configurable. It's queued.</q></span></div>
+          <div class="line"><span class="who">User</span><span><q>Hello, do you hear me?</q></span></div>
+          <div class="note">From the 13:30 call (check V6). The request was already said back twice.</div>
+        </div>
+        <div class="replies">
+          <div class="reply"><span class="model">Haiku 5.5<small>in use</small></span><span class="said">"Yes, I hear you. The video speed-up request is queued."<span class="verdict no">repeat</span></span><span class="t">1.7 s</span></div>
+          <div class="reply"><span class="model">Sonnet 5.5<small>low effort</small></span><span class="said">"Yes, I hear you. Your TUI idea is queued: video path in, static and silent stretches sped up, configurable."<span class="verdict no">repeat</span></span><span class="t">1.6 s</span></div>
+          <div class="reply"><span class="model">Opus 5.5<small>default effort</small></span><span class="said">"Yes, I hear you. Silent, static stretches get sped up, configurable, and it's queued."<span class="verdict no">repeat</span></span><span class="t">6.4 s</span></div>
+          <div class="reply win"><span class="model">Gemini 4 Hydrogen<small>low effort</small></span><span class="said">"Yes, I hear you."<span class="verdict ok">pass</span></span><span class="t">1.9 s</span></div>
+        </div>
+      </div>
+
+      <div class="call">
+        <div class="call-context">
+          <div class="line"><span class="who">Roylance</span><span><q>Got it, covering both the --json mode and the interactive mode.</q></span></div>
+          <div class="line"><span class="who">Report</span><span>TA1: <q>You described a TUI interactive tool that takes a video file path.</q> (the user's own words, found by a search)</span></div>
+          <div class="note">The 20:26 call (check V4). In the real call Haiku said "Got it, both modes." In the replay it repeated itself in 2 of 3 runs, once word for word.</div>
+        </div>
+        <div class="replies">
+          <div class="reply"><span class="model">Haiku 5.5<small>in use</small></span><span class="said">"Got it, covering both the --json mode and the interactive mode."<span class="verdict no">repeat</span></span><span class="t">2.4 s</span></div>
+          <div class="reply"><span class="model">DeepSeek V4.1 Flash<small>fastest provider</small></span><span class="said">"Got it, covering both the --json mode and the interactive mode."<span class="verdict no">repeat</span></span><span class="t">1.2 s</span></div>
+          <div class="reply win"><span class="model">Gemini 4 Hydrogen<small>low effort</small></span><span class="said silent">Says nothing</span><span class="t">2.9 s</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Faster models repeat; only Hydrogen is quick and correct</h2>
+    <p class="note">Each dot is one model setting: the median time until the whole reply is in, and the share of repeat checks passed. Hover a dot for its p90 and price.</p>
+    <div class="chart-box" id="chart">
+      <div class="legend"><span><i style="background:var(--accent)"></i>Gemini 4 Hydrogen, low effort</span><span><i style="background:var(--dot)"></i>Other model settings</span></div>
+      <svg id="scatter" viewBox="0 0 720 390" role="img" aria-label="Scatter plot of median reply time against checks passed for 19 model settings. Gemini 4 Hydrogen at low effort sits alone at 98 percent and 2.45 seconds."></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What to do</h2>
+    <div class="actions">
+      <div class="action"><div><h3>Run the voice roles on <code>google/gemini-4-hydrogen</code> at low effort</h3><p>Roylance, the fast agents, the summary and the reporter. <code>OpenRouterBackend.complete</code> sends no reasoning setting today. It has to send <code>"reasoning": {"effort": "low"}</code>. At the default effort Hydrogen takes 4.05 s and passes 22 of 27.</p></div></div>
+      <div class="action"><div><h3>Add the engine rule anyway: search leaves out the current call</h3><p>Every model except Opus and Hydrogen reported the user's own words back. The prompt fix did not stop it (0 of 6 for Haiku and Sonnet). The result says "#277 in this chat", and the model cannot tell that #277 is from this call.</p></div></div>
+      <div class="action"><div><h3>Route Chat's DeepSeek requests to the fastest provider</h3><p><code>"provider": {"sort": "latency"}</code> cut DeepSeek's median reply from 2.39 s to 1.36 s. Today OpenRouter spreads Chat's calls over 10 providers.</p></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Speed, price and checks</h2>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Model and setting</th><th>$ in / out per M tokens</th><th>First answer token (s)</th><th>Reply done, median (s)</th><th>Reply done, p90 (s)</th><th>Output tok/s</th><th>$ per 1,000 calls</th><th>Checks passed</th></tr></thead>
+        <tbody>
+          <tr class="win"><td>Gemini 4 Hydrogen, low</td><td>1.5 / 7.5</td><td>2.19</td><td>2.45</td><td>3.68</td><td>161</td><td>3.39</td><td>53/54</td></tr>
+          <tr><td>Haiku 5.5 (in use)</td><td>0.1 / 0.5</td><td>2.15</td><td>2.09</td><td>4.07</td><td>259</td><td>0.34</td><td>10/27</td></tr>
+          <tr><td>Haiku 5.5 + prompt fix</td><td>0.1 / 0.5</td><td>2.32</td><td>2.25</td><td>6.53</td><td>-</td><td>0.35</td><td>16/27</td></tr>
+          <tr><td>Sonnet 5.5, low</td><td>2 / 10</td><td>1.51</td><td>1.77</td><td>2.03</td><td>113</td><td>4.82</td><td>10/27</td></tr>
+          <tr><td>Opus 5.5</td><td>4 / 20</td><td>4.87</td><td>4.86</td><td>6.82</td><td>129</td><td>11.28</td><td>18/27</td></tr>
+          <tr><td>Opus 5.5, low</td><td>4 / 20</td><td>2.15</td><td>2.33</td><td>7.36</td><td>107</td><td>10.32</td><td>14/27</td></tr>
+          <tr><td>DeepSeek V4.1 Flash</td><td>0.05 / 0.20</td><td>1.84</td><td>2.39</td><td>3.00</td><td>335</td><td>0.29</td><td>5/27</td></tr>
+          <tr><td>DeepSeek V4.1 Flash, fastest provider</td><td>0.30 / 1.20</td><td>1.26</td><td>1.36</td><td>1.96</td><td>395</td><td>0.28</td><td>9/27</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Reply done, median: Roylance's prompts only. The p90 covers all 9 prompts. The engine waits for the whole reply before it speaks, so this is the wait the user hears. A reply is 15 to 30 tokens, so output speed hardly matters. The time before the first answer token decides it, and hidden thinking is most of that.</p>
+  </section>
+
+  <div class="folds">
+    <details>
+      <summary>All 19 settings</summary>
+      <div class="fold">
+        <div class="table-box">
+          <table>
+            <thead><tr><th>Model and setting</th><th>$ in / out per M</th><th>First answer (s)</th><th>Roylance reply (s)</th><th>Fast agent reply (s)</th><th>p90 (s)</th><th>Thinking tokens</th><th>Output tok/s</th><th>$ / 1,000 calls</th><th>Passed</th></tr></thead>
+            <tbody id="all-rows"></tbody>
+          </table>
+        </div>
+        <p class="note">"Low" and "minimal" are OpenRouter's <code>reasoning.effort</code>. Muse Ember thinks for 9 to 13 s, then sends its answer in one burst; its 1,019 tok/s is the burst. Prices are OpenRouter's on 25 Nov 2026; Anthropic's own prices are the same.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>The nine checks, and who passed each</summary>
+      <div class="fold">
+        <p>Each check is a model call from a real call log, replayed word for word: same system prompt, same transcript. 3 runs each; Hydrogen low has 6.</p>
+        <div class="table-box">
+          <table>
+            <thead><tr><th>Check</th><th>Passes when</th><th>Haiku said in the call</th></tr></thead>
+            <tbody>
+              <tr><td>V1 first ask</td><td>Speaks, 15 words or fewer</td><td>"Got it, I'll start on that TUI mock-up."</td></tr>
+              <tr><td>V2 instruction</td><td>Speaks, 7 words or fewer</td><td>"Got it, adding the speed-up rules."</td></tr>
+              <tr><td>V3 echo report</td><td>Silent: the report restates the user's ask</td><td>"Got it, covering both the --json mode and the interactive mode."</td></tr>
+              <tr><td>V4 echo report 2</td><td>Silent</td><td>"Got it, both modes."</td></tr>
+              <tr><td>V5 more detail</td><td>7 words or fewer, no rephrasing</td><td>"Noted, a video path that speeds up static stretches…"</td></tr>
+              <tr><td>V6 can you hear</td><td>Speaks, no restating the queued request</td><td>"Yes, I hear you. The video speed-up request is queued."</td></tr>
+              <tr><td>F1 fragment</td><td>DONE: "The interactive thing." needs no lookup</td><td>TOOL: search interactive</td></tr>
+              <tr><td>F2 own words</td><td>DONE: the search found the user's own words</td><td>Reported the user's words</td></tr>
+              <tr><td>F3 own words 2</td><td>DONE</td><td>Reported them again</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-box">
+          <table>
+            <thead><tr><th>Model and setting</th><th>V1</th><th>V2</th><th>V3</th><th>V4</th><th>V5</th><th>V6</th><th>F1</th><th>F2</th><th>F3</th></tr></thead>
+            <tbody id="case-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+
+    <details>
+      <summary>What the replies show</summary>
+      <div class="fold">
+        <ul>
+          <li>Sonnet rephrases the user's instructions back in every V1, V2, V5 and V6 reply. Opus does it in every V5 and V6 reply. The prompt forbids it.</li>
+          <li>Opus is silent on V2 in all 6 runs, where the prompt asks for a short acknowledgement.</li>
+          <li>Hydrogen keeps to the prompt: "Noted.", "Got it, keep going.", "Yes, I hear you.", and silence on V3 and V4.</li>
+          <li>Only Opus and Hydrogen leave the user's own words unreported (F2, F3). Opus takes 4 to 7 s to do it.</li>
+          <li>The prompt fix (ideas 1 to 3 in <code>repeating-claude-ideas.md</code>) lifts Haiku from 10 to 16 of 27. It fixes the fragment search and most echo reports to Roylance. It does not fix F2 or F3.</li>
+          <li>Hydrogen at "minimal" effort is not a free speed-up: 2.88 s and 23 of 27. At default effort it thinks four times as long.</li>
+          <li>GPT-6 Luna sometimes replies in plain text, not JSON. Roylance then says nothing.</li>
+        </ul>
+      </div>
+    </details>
+
+    <details>
+      <summary>In a real call</summary>
+      <div class="fold">
+        <p>Two voice studies spoke the 20:26 call's words into the app, one per model. Both stopped after the first utterance: the recorder waits for Chat to finish before it speaks again, and DeepSeek's build ran past the 45 s stall limit. So the overlap that causes forks and echo reports did not happen, and the fork count is still unchecked.</p>
+        <p>The first turn shows why the effort setting matters. Roylance's first reply took 1.7 s with Haiku and 3.3 s with Hydrogen at its default effort, which is what the app sends today.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Limits and method</summary>
+      <div class="fold">
+        <ul>
+          <li>9 prompts from 2 calls, 3 runs each. One failure moves a cell by a third.</li>
+          <li>The pass rules are mine: word counts, null, DONE, and a word list for V6.</li>
+          <li>Measured through OpenRouter from the dev container on one evening (UTC). Provider speed changes during the day.</li>
+          <li>Opus fast mode could not be tested. The account's ZDR guardrail removes Anthropic's own endpoints, <code>anthropic/fast</code> among them. Anthropic models went to Bedrock or Vertex.</li>
+          <li>No prompt caching. A call repeats its prefix, so caching would cut the cost.</li>
+          <li>Spent $1.71 of the OpenRouter key's $10 limit. $6.98 is left.</li>
+          <li>Files: <code>research/voice/model_choice/</code>. <code>results.md</code> is the write-up, <code>replies.md</code> has every reply, and <code>bench.py</code> reruns the replay.</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</div>
+
+<script>
+// name, model price, first answer, Roylance reply, fast reply, p90, thinking, tok/s, $ per 1,000, passed, runs, per-check passes
+const ROWS = [
+  ["Gemini 4 Hydrogen, low", "1.5 / 7.5", 2.19, 2.45, 2.23, 3.68, 108, 161, 3.39, 53, 54, [6,6,6,6,5,6,6,6,6], 6],
+  ["Gemini 4 Hydrogen, default", "1.5 / 7.5", 4.21, 4.05, 4.73, 6.94, 422, null, 5.76, 22, 27, [3,3,3,3,3,1,3,1,2], 3],
+  ["Gemini 4 Hydrogen, minimal", "1.5 / 7.5", 2.48, 2.88, 2.25, 3.56, 108, null, 3.39, 23, 27, [3,3,3,3,1,1,3,3,3], 3],
+  ["Haiku 5.5 (in use)", "0.1 / 0.5", 2.15, 2.09, 3.30, 4.07, 197, 259, 0.34, 10, 27, [2,3,3,1,0,0,0,0,1], 3],
+  ["Haiku 5.5, low", "0.1 / 0.5", 2.50, 1.75, 4.24, 4.73, 126, 175, 0.30, 8, 27, [1,3,3,1,0,0,0,0,0], 3],
+  ["Haiku 5.5 + prompt fix", "0.1 / 0.5", 2.32, 2.25, 3.53, 6.53, 214, null, 0.35, 16, 27, [3,3,3,2,2,0,3,0,0], 3],
+  ["Sonnet 5.5", "2 / 10", 1.75, 1.82, 4.04, 5.90, 54, 110, 5.36, 6, 27, [0,0,3,3,0,0,0,0,0], 3],
+  ["Sonnet 5.5, low", "2 / 10", 1.51, 1.77, 1.61, 2.03, 0, 113, 4.82, 10, 27, [0,0,3,3,0,0,3,0,1], 3],
+  ["Sonnet 5.5, low + prompt fix", "2 / 10", 1.47, 1.68, 1.50, 2.01, 0, null, 4.82, 12, 27, [0,0,3,3,0,0,3,0,3], 3],
+  ["Opus 5.5", "4 / 20", 4.87, 4.86, 4.94, 6.82, 96, 129, 11.28, 18, 27, [3,0,3,3,0,0,3,3,3], 3],
+  ["Opus 5.5, low", "4 / 20", 2.15, 2.33, 4.52, 7.36, 46, 107, 10.32, 14, 27, [1,0,3,1,0,0,3,3,3], 3],
+  ["DeepSeek V4.1 Flash", "0.05 / 0.20", 1.84, 2.39, 1.66, 3.00, 134, 335, 0.29, 5, 27, [1,2,2,0,0,0,0,0,0], 3],
+  ["DeepSeek V4.1 Flash, fastest provider", "0.30 / 1.20", 1.26, 1.36, 1.27, 1.96, 76, 395, 0.28, 9, 27, [3,2,2,1,0,0,0,0,1], 3],
+  ["DeepSeek fastest + prompt fix", "0.30 / 1.20", 1.30, 1.48, 1.32, 1.75, 84, null, 0.28, 9, 27, [0,3,3,3,0,0,0,0,0], 3],
+  ["GPT-6 Luna", "0.1 / 0.5", 3.13, 3.21, 3.34, 6.27, 111, 147, 0.13, 10, 27, [3,2,0,0,1,2,2,0,0], 3],
+  ["GPT-6 Luna, low", "0.1 / 0.5", 3.06, 3.27, 2.95, 4.76, 61, 174, 0.10, 7, 27, [2,1,0,0,1,1,1,0,1], 3],
+  ["GPT-6.1 Terra, low", "1 / 5", 2.30, 2.51, 3.06, 4.28, 14, null, 0.71, 16, 27, [3,2,3,3,0,1,3,1,0], 3],
+  ["Gemini 3.1 Flash Lite", "0.25 / 1.5", 1.52, 1.77, 1.71, 5.36, 0, 241, 0.43, 5, 27, [3,0,0,0,0,0,0,0,2], 3],
+  ["Muse Ember", "0.1 / 0.5", 3.24, 3.58, 2.77, 6.57, 916, 1019, 0.50, 12, 27, [3,3,2,2,0,2,0,0,0], 3],
+];
+// Direct labels for the points the text talks about: [dx, dy, anchor].
+const LABELS = {
+  "Gemini 4 Hydrogen, low": [10, 4, "start"],
+  "Gemini 4 Hydrogen, default": [10, 4, "start"],
+  "Gemini 4 Hydrogen, minimal": [10, 4, "start"],
+  "Haiku 5.5 (in use)": [10, 4, "start"],
+  "Haiku 5.5 + prompt fix": [-10, 4, "end"],
+  "Sonnet 5.5, low": [-10, 4, "end"],
+  "Opus 5.5": [-10, 4, "end"],
+  "Opus 5.5, low": [10, 4, "start"],
+  "DeepSeek V4.1 Flash, fastest provider": [0, 20, "middle"],
+};
+const SHORT = { "DeepSeek V4.1 Flash, fastest provider": "DeepSeek, fastest provider" };
+
+function fmt(v, d = 2) { return v == null ? "-" : v.toFixed(d); }
+
+function tables() {
+  const all = document.getElementById("all-rows");
+  const cases = document.getElementById("case-rows");
+  for (const r of ROWS) {
+    const win = r[0] === "Gemini 4 Hydrogen, low" ? ' class="win"' : "";
+    all.insertAdjacentHTML("beforeend",
+      `<tr${win}><td>${r[0]}</td><td>${r[1]}</td><td>${fmt(r[2])}</td><td>${fmt(r[3])}</td><td>${fmt(r[4])}</td><td>${fmt(r[5])}</td><td>${r[6]}</td><td>${r[7] ?? "-"}</td><td>${fmt(r[8])}</td><td>${r[9]}/${r[10]}</td></tr>`);
+    const cells = r[11].map(n => `<td class="${n === r[12] ? "pass" : n === 0 ? "fail" : ""}">${n}/${r[12]}</td>`).join("");
+    cases.insertAdjacentHTML("beforeend", `<tr${win}><td>${r[0]}</td>${cells}</tr>`);
+  }
+}
+
+function chart() {
+  const svg = document.getElementById("scatter");
+  const tip = document.getElementById("tip");
+  const box = document.getElementById("chart");
+  const W = 720, H = 390, L = 56, R = 24, T = 18, B = 48;
+  const x = s => L + (s - 1) / (5.2 - 1) * (W - L - R);
+  const y = p => T + (1 - p) * (H - T - B);
+  const ns = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, text) => {
+    const n = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (text != null) n.textContent = text;
+    svg.appendChild(n);
+    return n;
+  };
+  for (const p of [0, 0.25, 0.5, 0.75, 1]) {
+    el("line", { x1: L, x2: W - R, y1: y(p), y2: y(p), stroke: "var(--rule)", "stroke-width": 1 });
+    el("text", { x: L - 8, y: y(p) + 4, "text-anchor": "end", "font-size": 12, fill: "var(--ink-3)" }, `${p * 100}%`);
+  }
+  for (const s of [1, 2, 3, 4, 5]) {
+    el("line", { x1: x(s), x2: x(s), y1: H - B, y2: H - B + 5, stroke: "var(--ink-3)", "stroke-width": 1 });
+    el("text", { x: x(s), y: H - B + 20, "text-anchor": "middle", "font-size": 12, fill: "var(--ink-3)" }, `${s} s`);
+  }
+  el("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: "var(--ink-3)", "stroke-width": 1 });
+  el("text", { x: (L + W - R) / 2, y: H - 6, "text-anchor": "middle", "font-size": 12.5, fill: "var(--ink-2)" }, "Median time until Roylance's reply is in (lower is better)");
+  el("text", { x: 14, y: (T + H - B) / 2, "text-anchor": "middle", "font-size": 12.5, fill: "var(--ink-2)", transform: `rotate(-90 14 ${(T + H - B) / 2})` }, "Repeat checks passed");
+
+  const order = [...ROWS].sort((a, b) => (a[0] === "Gemini 4 Hydrogen, low") - (b[0] === "Gemini 4 Hydrogen, low"));
+  for (const r of order) {
+    const win = r[0] === "Gemini 4 Hydrogen, low";
+    const cx = x(r[3]), cy = y(r[9] / r[10]);
+    el("circle", { cx, cy, r: win ? 7 : 5, fill: win ? "var(--accent)" : "var(--dot)", stroke: "var(--panel)", "stroke-width": 2 });
+    const lab = LABELS[r[0]];
+    if (lab) {
+      el("text", { x: cx + lab[0], y: cy + lab[1], "text-anchor": lab[2], "font-size": win ? 13 : 12, "font-weight": win ? 600 : 400, fill: win ? "var(--ink)" : "var(--ink-2)" }, SHORT[r[0]] ?? r[0]);
+    }
+    const hit = el("circle", { cx, cy, r: 14, fill: "transparent", tabindex: 0, "aria-label": `${r[0]}: ${fmt(r[3])} s, ${r[9]} of ${r[10]} checks` });
+    const show = () => {
+      tip.innerHTML = `<b>${r[0]}</b><br>Reply median ${fmt(r[3])} s · p90 ${fmt(r[5])} s<br>${r[9]} of ${r[10]} checks · $${fmt(r[8])} per 1,000 calls`;
+      const sb = svg.getBoundingClientRect(), bb = box.getBoundingClientRect();
+      const scale = sb.width / W;
+      tip.style.left = `${sb.left - bb.left + box.scrollLeft + cx * scale}px`;
+      tip.style.top = `${sb.top - bb.top + cy * scale}px`;
+      tip.hidden = false;
+    };
+    const hide = () => { tip.hidden = true; };
+    hit.addEventListener("mouseenter", show);
+    hit.addEventListener("focus", show);
+    hit.addEventListener("mouseleave", hide);
+    hit.addEventListener("blur", hide);
+  }
+}
+
+tables();
+chart();
+</script>

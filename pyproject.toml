@@ -85,6 +85,7 @@ select = [
 "scripts/**" = ["T20"]
 "cities-project/**" = ["T20"]
 "research/voice/stt_latency/*.py" = ["T20"]
+"research/voice/model_choice/*.py" = ["T20"]
 
 [tool.deptry]
 # cities-project is a workspace member with its own dependency list.
@@ -94,7 +95,8 @@ extend_exclude = ["cities-project", "\\.claude"]
 # The debug scripts are dev tooling.
 DEP004 = ["playwright"]
 # scripts/record_voice_call.py gets its speech tools with `uv run --with`.
-DEP001 = ["piper", "faster_whisper", "imageio_ffmpeg", "numpy"]
+# bench is research/voice/model_choice/bench.py, imported by the scripts beside it.
+DEP001 = ["piper", "faster_whisper", "imageio_ffmpeg", "numpy", "bench"]
 
 [tool.vulture]
 paths = ["app"]
