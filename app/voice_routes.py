@@ -147,6 +147,10 @@ async def _start_call(
         web_fetch=web.fetch,
     )
     calls[call.id] = call
+    # Speech works differently in each browser. The log says which one made the call.
+    logger.info(
+        "voice call %s browser=%s", call.id, request.headers.get("user-agent", "unknown")
+    )
 
     async def _frames() -> AsyncIterator[bytes]:
         try:

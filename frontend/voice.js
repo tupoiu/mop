@@ -150,7 +150,7 @@ export function watchVoice() {
   // The call that is on: { id, sessionId, abort }. `id` arrives on the stream.
   let call = null;
   let recognition = null;
-  // The snippet being spoken: { snippet, text, chars }.
+  // The snippet being spoken: { snippet, text, chars, utterance }.
   let speaking = null;
   // speech_start was sent and the utterance has not been.
   let userSpeaking = false;
@@ -210,7 +210,8 @@ export function watchVoice() {
     if (!duplex.checked) stopListening();
     const utterance = new SpeechSynthesisUtterance(speakable(text));
     utterance.rate = SPEECH_RATE;
-    const mine = { snippet, text: utterance.text, chars: null };
+    // Chrome drops the events of an utterance that is garbage collected. Hold it.
+    const mine = { snippet, text: utterance.text, chars: null, utterance };
     speaking = mine;
     utterance.onboundary = (e) => {
       mine.chars = e.charIndex;

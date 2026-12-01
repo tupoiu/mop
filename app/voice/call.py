@@ -97,6 +97,8 @@ class BrowserSpeaker:
         """The browser finished speaking the snippet."""
         if snippet in self._ended:
             self._ended[snippet].set()
+        else:
+            logger.info("voice snippet %s: the browser reported its end after the timeout", snippet)
 
 
 @dataclass
