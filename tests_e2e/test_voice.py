@@ -273,6 +273,21 @@ def test_a_speech_recognition_network_error_does_not_end_the_call(
     expect(page.locator(".notice.error")).to_have_count(0)
 
 
+def test_a_speech_recognition_audio_capture_error_does_not_end_the_call(
+    page: Page, stub_url: str
+) -> None:
+    # Two real calls on 2026-12-01 ended on one audio-capture error, with the user silent.
+    _open(page, stub_url)
+    page.evaluate(
+        "() => window.__heard.push({ error: 'audio-capture' }, 'what is the tide doing')"
+    )
+    page.locator("#voice-toggle").click()
+
+    _wait_equal(lambda: _types(stub_url)[:2], ["speech_start", "utterance"])
+    expect(page.locator("#voice-toggle")).to_have_text("end call")
+    expect(page.locator(".notice.error")).to_have_count(0)
+
+
 def test_leaving_the_chat_ends_the_call(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     voice = page.locator("#voice-toggle")

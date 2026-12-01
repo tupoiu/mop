@@ -28,9 +28,11 @@ const DUPLEX_KEY = "mop-voice-duplex";
 // A check-in that opens during a call ends the call if it is not answered in time.
 const CHECKIN_ANSWER_MS = 120_000;
 // Chrome's recogniser sends audio to Google. A failed request is retried after this long.
-const NETWORK_RETRY_MS = 1000;
-// This many failed requests in a row, with no words between, end the call.
-const NETWORK_FAILURES_MAX = 3;
+// A lost microphone ("audio-capture") is retried the same way.
+const RETRY_MS = 1000;
+// This many failures in a row, with no words between, end the call.
+const FAILURES_MAX = 3;
+const RETRIED_ERRORS = new Set(["network", "audio-capture"]);
 
 // Markdown is for the eye. Speech gets the words only.
 export function speakable(markdown) {
@@ -155,7 +157,7 @@ export function watchVoice() {
   let listenTimer = null;
   // The chat turn whose events were drawn last.
   let drawnTurn = null;
-  let networkFailures = 0;
+  let failures = 0;
   let checkinTimer = null;
   let speechTimer = null;
   let floorTakenAt = 0;
@@ -260,7 +262,7 @@ export function watchVoice() {
     let heard = "";
     let failed = false;
     mine.onresult = (e) => {
-      networkFailures = 0;
+      failures = 0;
       heard = Array.from(e.results, (r) => r[0].transcript).join(" ");
       // Words, not noise: only now is Roylance cut off.
       if (!userSpeaking) takeFloor();
@@ -271,9 +273,9 @@ export function watchVoice() {
       panel.caption("user", heard);
     };
     mine.onerror = (e) => {
-      // "no-speech" and "aborted" are normal pauses. A network error is retried.
+      // "no-speech" and "aborted" are normal pauses. Network and microphone errors are retried.
       if (e.error === "no-speech" || e.error === "aborted") return;
-      if (e.error === "network" && ++networkFailures < NETWORK_FAILURES_MAX) {
+      if (RETRIED_ERRORS.has(e.error) && ++failures < FAILURES_MAX) {
         failed = true;
         return;
       }
@@ -289,7 +291,7 @@ export function watchVoice() {
         else post({ type: "speech_abandoned" });
         render();
       }
-      if (current && failed) listenTimer = setTimeout(listen, NETWORK_RETRY_MS);
+      if (current && failed) listenTimer = setTimeout(listen, RETRY_MS);
       else if (current) listen();
     };
     recognition = mine;
@@ -390,7 +392,7 @@ export function watchVoice() {
     // The stream is closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());
     clearTimeout(listenTimer);
-    networkFailures = 0;
+    failures = 0;
     stopListening();
     cutSpeech();
     userSpeaking = false;
