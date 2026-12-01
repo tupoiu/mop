@@ -17,6 +17,7 @@ from playwright.sync_api import Page, expect
 _FAKE_SPEECH = """
 window.__heard = [];
 window.__spoken = [];
+window.__unlocks = [];
 window.__micStarts = 0;
 window.__micOpen = false;
 window.__cancels = 0;
@@ -54,6 +55,11 @@ window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; 
 window.__releaseSpeech = () => { const u = window.__pending; window.__pending = null; u.onend(); };
 Object.defineProperty(window, "speechSynthesis", { value: {
   speak(u) {
+    // An empty utterance only unlocks speech. iOS Safari needs one inside a tap.
+    if (u.text === "") {
+      window.__unlocks.push(navigator.userActivation.isActive);
+      return;
+    }
     window.__spoken.push({ text: u.text, micOpen: window.__micOpen });
     window.__pending = u;
     if (window.__holdSpeech) u.onboundary({ charIndex: 6 });
@@ -286,6 +292,15 @@ def test_a_speech_recognition_audio_capture_error_does_not_end_the_call(
     _wait_equal(lambda: _types(stub_url)[:2], ["speech_start", "utterance"])
     expect(page.locator("#voice-toggle")).to_have_text("end call")
     expect(page.locator(".notice.error")).to_have_count(0)
+
+
+def test_starting_a_call_unlocks_speech_inside_the_tap(page: Page, stub_url: str) -> None:
+    # iOS Safari plays speech only after the page speaks inside a tap.
+    # A real call on 2026-12-01 was silent on an iPhone.
+    _open(page, stub_url)
+    page.locator("#voice-toggle").click()
+    page.wait_for_function("() => window.__unlocks.length > 0")
+    assert page.evaluate("() => window.__unlocks") == [True]
 
 
 def test_leaving_the_chat_ends_the_call(page: Page, stub_url: str) -> None:

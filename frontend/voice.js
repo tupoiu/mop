@@ -404,9 +404,12 @@ export function watchVoice() {
     render();
   }
 
-  button.addEventListener("click", () =>
-    call ? hangUp("The user pressed the end call button.") : start(),
-  );
+  button.addEventListener("click", () => {
+    if (call) return hangUp("The user pressed the end call button.");
+    // iOS Safari speaks only after the page has spoken inside a tap. Speech arrives later.
+    speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    start();
+  });
   document.getElementById("voice-interrupt").addEventListener("click", () => {
     if (!speaking) return;
     takeFloor();
