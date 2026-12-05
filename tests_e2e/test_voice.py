@@ -195,6 +195,22 @@ def test_space_cuts_roylance_off_and_unmutes_the_microphone(page: Page, stub_url
     _wait_equal(lambda: _types(stub_url)[2:], ["speech_abandoned"])
 
 
+def test_after_space_speech_the_server_hears_keeps_the_floor(page: Page, stub_url: str) -> None:
+    page.clock.install()
+    _open(page, stub_url)
+    _speech(stub_url, hold=True)
+    _start(page, stub_url)
+    _hear(stub_url, "what is the tide doing")
+    _speaking(page)
+    page.keyboard.press("Space")
+    # The server hears the user start. The transcript comes more than 5 s later.
+    _post(stub_url, "/api/test/voice-hearing")
+    page.wait_for_timeout(300)
+    page.clock.run_for(6000)
+    page.wait_for_timeout(300)
+    assert "speech_abandoned" not in _types(stub_url)
+
+
 def test_speech_that_failed_on_the_server_is_shown_as_a_caption(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     _start(page, stub_url)
@@ -308,3 +324,36 @@ def test_voice_button_is_hidden_without_audio_worklets(page: Page, stub_url: str
     page.goto(f"{stub_url}/")
     expect(page.locator("#session-list li").first).to_be_visible()
     expect(page.locator("#voice-toggle")).to_be_hidden()
+
+
+def test_the_capture_worklet_resamples_to_16_khz_without_folding_high_sound(
+    page: Page, stub_url: str
+) -> None:
+    page.goto(f"{stub_url}/")
+    rms = page.evaluate(
+        """async () => {
+            async function run(hz) {
+                const ctx = new OfflineAudioContext(1, 48000, 48000);
+                await ctx.audioWorklet.addModule("/voice-capture.js");
+                const node = new AudioWorkletNode(ctx, "voice-capture");
+                const frames = [];
+                node.port.onmessage = (e) => frames.push(new Int16Array(e.data));
+                const tone = ctx.createOscillator();
+                tone.frequency.value = hz;
+                tone.connect(node).connect(ctx.destination);
+                tone.start();
+                await ctx.startRendering();
+                await new Promise((r) => setTimeout(r, 200));
+                const samples = frames.flatMap((f) => Array.from(f));
+                const power = samples.reduce((a, s) => a + (s / 32768) ** 2, 0);
+                const rms = Math.sqrt(power / samples.length);
+                return { count: samples.length, rms };
+            }
+            return { low: await run(1000), high: await run(12000) };
+        }"""
+    )
+    # One second at 48 kHz gives 16,000 samples, sent in whole frames of 512.
+    assert rms["low"]["count"] == 31 * 512
+    # A 1 kHz tone passes. A 12 kHz tone cannot be held at 16 kHz: it is damped, not aliased.
+    assert rms["low"]["rms"] > 0.6
+    assert rms["high"]["rms"] < 0.35

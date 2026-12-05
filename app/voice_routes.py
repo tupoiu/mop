@@ -127,11 +127,11 @@ async def _start_call(
     db_path = settings.conversations_db_path
     if await sqlite_dal.get_session(db_path, session_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
-    if not settings.voice_stt_api_key:
+    if not settings.voice_stt_api_key or not settings.voice_tts_api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Voice calls need a speech recognition key: set VOICE_STT_API_KEY "
-            "or OPENROUTER_API_KEY.",
+            detail="Voice calls need speech keys: set OPENROUTER_API_KEY, or "
+            "VOICE_STT_API_KEY and VOICE_TTS_API_KEY.",
         )
     body = body or _StartCallBody()
     web = WebAccess(search=body.web_search, fetch=body.web_fetch)
@@ -209,6 +209,8 @@ async def _audio(websocket: WebSocket, call_id: str) -> None:
         pass
     finally:
         sender.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await sender
     if calls.get(call_id) is call:
         call.end("Voice call ended: the microphone's audio stream closed.")
 

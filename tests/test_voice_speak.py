@@ -161,3 +161,19 @@ async def test_a_cut_snippet_closes_its_speech_request(tmp_path: Path) -> None:
     sent = out.qsize()
     await asyncio.sleep(0.05)
     assert out.qsize() == sent
+
+
+async def test_speech_that_fails_part_way_still_ends_its_snippet(tmp_path: Path) -> None:
+    # The page plays until the end marker. Without it, it stays "speaking" for good.
+    async def broken() -> AsyncIterator[bytes]:
+        yield b"\0\0" * 10
+        raise RuntimeError("connection reset")
+
+    class Broken(_Voice):
+        @contextlib.asynccontextmanager
+        async def speak(self, text: str) -> AsyncIterator[Speech]:
+            yield Speech(1000, broken())
+
+    speaker, out = _speaker(Broken(), tmp_path)
+    await asyncio.wait_for(speaker.say("S1", "Hi."), 2)
+    assert _drain(out)[-1] == b"\x02S1"

@@ -288,6 +288,9 @@ def _build_stub_app() -> FastAPI:
                 if body["type"] == "hangup":
                     yield _voice_frame("ended", {"reason": "The call was hung up."})
                     return
+                if body["type"] == "_hearing":
+                    yield _voice_frame("hearing", {})
+                    continue
                 if body["type"] == "_hear":
                     # The server's VAD heard speech start, then the transcript came back.
                     yield _voice_frame("hearing", {})
@@ -359,6 +362,11 @@ def _build_stub_app() -> FastAPI:
     async def voice_hear(body: _VoiceInput) -> None:
         """Act as if the server heard the user say `text`."""
         await list(voice_queues.values())[-1].put({"type": "_hear", "text": body.text})
+
+    @app.post("/api/test/voice-hearing")
+    async def voice_hearing() -> None:
+        """Act as if the server heard speech start, with no transcript yet."""
+        await list(voice_queues.values())[-1].put({"type": "_hearing"})
 
     @app.get("/api/test/voice-audio")
     async def get_voice_audio() -> int:

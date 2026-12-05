@@ -34,6 +34,7 @@ async def client(
     monkeypatch.setenv("VOICE_REPORTER_MODEL", "reporter-model")
     monkeypatch.setenv("VOICE_LOG_DIR", str(tmp_path / "voice-logs"))
     monkeypatch.setenv("VOICE_STT_API_KEY", "stt-test")
+    monkeypatch.setenv("VOICE_TTS_API_KEY", "tts-test")
     # The test's browser never reports the end of speech. Do not wait for it.
     monkeypatch.setattr(voice_call, "SPEECH_GRACE_SECONDS", 0.0)
     monkeypatch.setattr(voice_call, "SPEECH_CHARS_PER_SECOND", 10_000.0)
@@ -602,6 +603,28 @@ async def test_speech_on_the_audio_socket_is_heard_and_reaches_roylance(
     assert 2.0 < utterances[0]["audio_seconds"] < 3.5
 
 
+async def test_speech_that_starts_before_the_last_transcript_keeps_roylance_quiet(
+    client: httpx.AsyncClient,
+    fast_calls: list[tuple[str, str, str]],
+    transcripts: _Transcripts,
+) -> None:
+    # The user pauses for a second, then speaks again while the first part is transcribed.
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    await socket.open()
+    speech = _speech()
+    second_start = int(5.2 * 32000) // 1024 * 1024  # 0.6 s into the second clip
+    await socket.send(speech[:second_start])
+    await _until(lambda: any(m.role == "user" for m in call.engine.va.chat))
+    # The second clip is still being spoken. Roylance must wait for it.
+    assert not call.engine._user_quiet.is_set()
+    await stream.send(call.id, type="hangup", text="bye")
+    await stream.frames()
+    await socket.close()
+
+
 async def test_a_failed_transcription_is_tried_again_then_roylance_says_the_words_were_lost(
     client: httpx.AsyncClient, fast_calls: list[tuple[str, str, str]], transcripts: _Transcripts
 ) -> None:
@@ -650,7 +673,7 @@ async def test_a_call_needs_a_speech_recognition_key(
     session_id = await _new_session(client)
     response = await client.post(f"/api/sessions/{session_id}/voice", json={})
     assert response.status_code == 503
-    assert "VOICE_STT_API_KEY" in response.json()["detail"]
+    assert "OPENROUTER_API_KEY" in response.json()["detail"]
 
 
 async def test_unknown_chats_and_calls_are_404(client: httpx.AsyncClient) -> None:

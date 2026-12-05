@@ -117,11 +117,15 @@ class ServerSpeaker:
     async def say(self, snippet: str, text: str) -> None:
         loop = asyncio.get_running_loop()
         words = speakable(text)
+        if not words:
+            # Only code or markup: nothing to say.
+            return
         ended = self._ended[snippet] = asyncio.Event()
         began = loop.time()
         first: float | None = None
         samples = 0
         rate = 0
+        marked = False
         errors: list[str] = []
         try:
             for _ in range(SPEECH_TRIES):
@@ -143,7 +147,6 @@ class ServerSpeaker:
                                 first = loop.time()
                             samples += whole // 2
                             self._audio_out.put_nowait(audio_frame(snippet, data[:whole]))
-                        self._audio_out.put_nowait(audio_frame(snippet, b""))
                     break
                 except asyncio.CancelledError:
                     raise
@@ -156,12 +159,17 @@ class ServerSpeaker:
             if first is None:
                 self._announce(snippet, words, None, errors[-1] if errors else "no audio")
                 return
+            # The page plays until this marker, even when the stream broke part-way.
+            self._audio_out.put_nowait(audio_frame(snippet, b""))
+            marked = True
             left = samples / rate - (loop.time() - first)
             try:
                 await asyncio.wait_for(ended.wait(), max(left, 0.0) + SPEECH_GRACE_SECONDS)
             except TimeoutError:
                 logger.info("voice snippet %s: the page did not report its end", snippet)
         finally:
+            if first is not None and not marked:
+                self._audio_out.put_nowait(audio_frame(snippet, b""))
             del self._ended[snippet]
             self._log.write(
                 "speech",
@@ -207,9 +215,12 @@ class Hearing:
         # Utterances reach the engine in the order they were spoken.
         self._last: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
+        self._closed = False
 
     def feed(self, data: bytes) -> None:
         """Audio from the page: 16 kHz mono 16-bit PCM, in any size of piece."""
+        if self._closed:
+            return
         self._buffer += data
         while len(self._buffer) >= FRAME_BYTES:
             chunk = bytes(self._buffer[:FRAME_BYTES])
@@ -263,8 +274,13 @@ class Hearing:
             self._engine.utterance(text)
         else:
             self._engine.speech_abandoned()
+        # The user is speaking again, or said more that is still being transcribed.
+        # Roylance waits for that too.
+        if self._segmenter.speaking or self._last is not asyncio.current_task():
+            self._engine.speech_started()
 
     def close(self) -> None:
+        self._closed = True
         for task in list(self._tasks):
             task.cancel()
 
@@ -283,9 +299,13 @@ class Call:
     audio_out: "asyncio.Queue[str | bytes]"
     # Why the call ended. A stream that closes on its own keeps this one.
     reason: str = "The page closed the call's stream."
+    ended: bool = False
 
     def end(self, reason: str) -> None:
-        """End the call, and tell the browser why."""
+        """End the call, and tell the browser why. The first reason stands."""
+        if self.ended:
+            return
+        self.ended = True
         self.reason = reason
         self.close()
         self.outbox.put_nowait(frame("ended", {"reason": reason}))

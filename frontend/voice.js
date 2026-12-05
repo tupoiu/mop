@@ -136,8 +136,10 @@ export function watchVoice() {
   // The snippet being played: { snippet, text, rate, context, sources, ended, startAt,
   // next, samples, done }. Its audio arrives in pieces; `done` when the last has come.
   let speaking = null;
-  // speech_start was sent and the utterance has not been.
+  // speech_start was sent, and the server has not yet sent back what it heard.
   let userSpeaking = false;
+  // Utterances the server heard start and has not yet transcribed. They can overlap.
+  let hearing = 0;
   // Microphone frames are not sent before this time (headphones off, Roylance just spoke).
   let mutedUntil = 0;
   let floorTimer = null;
@@ -357,10 +359,14 @@ export function watchVoice() {
       call.id = data.call_id;
       streamMic(call);
     } else if (type === "hearing") {
+      hearing += 1;
+      // Speech came: the floor is the user's until the transcript.
+      clearTimeout(floorTimer);
       if (!userSpeaking) takeFloor();
     } else if (type === "heard") {
       clearTimeout(floorTimer);
-      userSpeaking = false;
+      hearing = Math.max(hearing - 1, 0);
+      userSpeaking = hearing > 0;
       panel.caption("user", data.lost ? "(your words were lost)" : data.text || "…");
     } else if (type === "trace") {
       panel.trace(data);
@@ -407,6 +413,9 @@ export function watchVoice() {
     try {
       if (!state.activeSessionId) await createSession();
       await historyLoaded();
+    } catch (err) {
+      closeMic(mic);
+      throw err;
     } finally {
       starting = false;
     }
@@ -460,6 +469,7 @@ export function watchVoice() {
     // The stream and the socket are closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());
     clearTimeout(floorTimer);
+    hearing = 0;
     cutSpeech();
     closeMic(ended.mic, sending);
     userSpeaking = false;
