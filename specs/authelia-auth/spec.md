@@ -81,6 +81,10 @@ When the cookie expires, `/api/*` calls get 401 from Caddy, not from the app.
 - A streaming turn or a voice call that gets 401 shows "Logged out" instead of a
   generic error. It does not reload mid-call.
 
+## Migration
+
+Switch over at once. There is one user, so no side-by-side run.
+
 ## Not in scope
 
 - Reading `Remote-User` in the app (per-user chats, logs by user).
@@ -98,4 +102,3 @@ When the cookie expires, `/api/*` calls get 401 from Caddy, not from the app.
 ## Open questions
 
 - Install route: nix package or a podman container?
-- Migration: run both side by side on a second subdomain first, or switch over at once?
