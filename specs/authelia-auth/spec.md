@@ -56,8 +56,9 @@ change updates the example and the README to match:
 - Notifier: filesystem. There is no mail server, and one user does not need resets by
   mail.
 - Access control: `default_policy: deny`; `one_factor` for `mopapp.co.uk`.
-- Session: `remember_me` of 30 days. `inactivity` and `expiration` keep Authelia's
-  defaults.
+- Session: `expiration: 12h`, `inactivity: 1h`, `remember_me: 14d`. Without
+  "Remember me", a login ends after 12 hours, or after 1 hour idle. With it, a login
+  lasts 14 days.
 - Secrets (JWT, session, storage encryption key) live in files outside the repo. The
   repo holds a config template with no secrets.
 - Runs in a podman container, started by systemd through a Quadlet `.container` unit.
