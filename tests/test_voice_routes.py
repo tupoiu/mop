@@ -700,6 +700,30 @@ async def test_a_stalled_clip_save_does_not_delay_the_utterance(
     await socket.close()
 
 
+async def test_each_start_of_speech_the_server_hears_restarts_the_noise_watch(
+    client: httpx.AsyncClient,
+    fast_calls: list[tuple[str, str, str]],
+    transcripts: _Transcripts,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # After Space the page starts the watch, but speech may begin up to 5 s later.
+    continued: list[bool] = []
+    monkeypatch.setattr(
+        "app.voice.engine.Engine.speech_continues", lambda self: continued.append(True)
+    )
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    await socket.open()
+    await socket.send(_speech())
+    await _until(lambda: len(transcripts.heard) == 2)
+    await stream.send(call.id, type="hangup", text="bye")
+    await stream.frames()
+    await socket.close()
+    assert continued == [True, True]
+
+
 def test_transcription_gives_up_before_the_engine_takes_speech_for_noise() -> None:
     # The engine's watch restarts every STILL_SPEAKING_SECONDS while speech goes on, so
     # at the end of an utterance it may have only SPEECH_TIMEOUT minus that left.

@@ -269,6 +269,12 @@ class Engine:
             self._flush = None
             self._disturbed = True
 
+    def speech_continues(self) -> None:
+        """The user is still speaking. Restart the noise watch, if one runs. Nothing else."""
+        if _active(self._speech_watch):
+            self._speech_watch.cancel()
+            self._speech_watch = self._start(self._watch_speech())
+
     async def _watch_speech(self) -> None:
         await asyncio.sleep(SPEECH_TIMEOUT)
         if self._user_quiet.is_set():

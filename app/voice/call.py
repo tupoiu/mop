@@ -233,6 +233,8 @@ class Hearing:
             event = self._segmenter.push(self._vad.score(chunk), chunk)
             if isinstance(event, Start):
                 self._speech_frames = 0
+                # Space may have started the engine's noise watch seconds ago.
+                self._engine.speech_continues()
                 # The page stops Roylance and posts what the user heard of the snippet.
                 self._outbox.put_nowait(frame("hearing", {}))
             elif isinstance(event, End):
@@ -252,6 +254,7 @@ class Hearing:
         began = time.monotonic()
         text: str | None = None
         number = self._clips.number()
+        # Where the clip is saved. The save runs beside the words and may fail.
         clip = self._clips.path(number)
         errors: list[str] = []
         # Whatever fails here, the engine still hears of the utterance below.
