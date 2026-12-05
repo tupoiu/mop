@@ -7,10 +7,10 @@ Source: `roadmap/ROADMAP.md`, "Auth and accounts".
 
 ## Why
 
-- **WebSockets on every browser.** The voice call's audio runs over
-  `/api/voice/{id}/audio`. Safari does not send basic-auth credentials on a WebSocket
-  handshake, so the socket is refused there. A cookie goes with the handshake in every
-  browser, because the socket is same-origin.
+- **One login per call, not two.** The voice call's audio now runs over a WebSocket,
+  `/api/voice/{id}/audio`. The browser does not reuse the page's basic-auth login for
+  the socket, so starting a call asks for the login again. A cookie goes with the
+  socket's handshake in every browser, because the socket is same-origin.
 - **Stay logged in.** Basic auth lasts until the browser forgets it. A remember-me
   cookie lasts weeks.
 - **Groups later.** Authelia has users and groups out of the box. Tinyauth does not.
@@ -24,7 +24,8 @@ browser --cookie--> Caddy --forward_auth--> Authelia (localhost:9091)
                       +--> app (localhost:APP_PORT)
 ```
 
-- Authelia's portal is at `auth.mopapp.co.uk`. Caddy serves it without the auth check.
+- The app is at `mopapp.co.uk` (`SITE_ADDRESS`). Authelia's portal is at
+  `auth.mopapp.co.uk`. Caddy serves it without the auth check.
 - The session cookie is set on `mopapp.co.uk`, so the app's host and the portal share it.
 - No valid cookie: Caddy redirects a page load to the portal, and returns 401 to an
   `/api/*` call.
@@ -54,7 +55,7 @@ change updates the example and the README to match:
 - Storage: local SQLite. No PostgreSQL.
 - Notifier: filesystem. There is no mail server, and one user does not need resets by
   mail.
-- Access control: `default_policy: deny`; `one_factor` for `SITE_ADDRESS`.
+- Access control: `default_policy: deny`; `one_factor` for `mopapp.co.uk`.
 - Session: `remember_me` of 30 days. `inactivity` and `expiration` keep Authelia's
   defaults.
 - Secrets (JWT, session, storage encryption key) live in files outside the repo. The
@@ -99,7 +100,8 @@ Switch over at once. There is one user, so no side-by-side run.
 
 ## Done when
 
-- iPhone Safari: log in once, start a voice call, and the audio socket connects.
+- iPhone Safari: log in once, start a voice call, and the audio socket connects with
+  no second login prompt.
 - Close and reopen the browser: still logged in.
 - With no cookie: `GET /` redirects to the portal; `GET /api/sessions` returns 401;
   the audio socket handshake is refused.
