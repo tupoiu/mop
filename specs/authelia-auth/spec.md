@@ -82,12 +82,19 @@ None are required. The app still has no auth of its own. Its frontend already se
 
 ## Session expiry in the page
 
-When the cookie expires, `/api/*` calls get 401 from Caddy, not from the app.
+With no valid cookie, Authelia redirects a request to the portal (302, or 303 for a
+POST). `fetch` cannot follow that redirect to another origin, so the call fails as a
+network error. Authelia answers 401 instead when the request has
+`X-Requested-With: XMLHttpRequest`. (Checked against Authelia 4.39.28 behind Caddy 2.)
 
-- `frontend/api.js` on a 401: reload the page. The reload goes to the portal, and the
-  portal sends the user back after login.
-- A streaming turn or a voice call that gets 401 shows "Logged out" instead of a
-  generic error. It does not reload mid-call.
+- Every request goes through `request()` in `frontend/api.js`, which sends that header.
+- On a 401 the page reloads. The reload goes to the portal, and the portal sends the
+  user back after login.
+- A turn or a voice call that gets 401 shows "Logged out. Reload the page to log in
+  again." The page then does not reload by itself, so the message the user sent stays
+  on screen.
+- The audio socket cannot send the header. Its handshake gets 302 and fails. The call's
+  POST comes first and gets the 401.
 
 ## Migration
 

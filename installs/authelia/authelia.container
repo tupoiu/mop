@@ -1,0 +1,25 @@
+# Quadlet unit: systemd runs Authelia in podman.
+# installs/authelia.sh copies this to /etc/containers/systemd/.
+[Unit]
+Description=Authelia login for mop
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=docker.io/authelia/authelia:4.39.28
+ContainerName=authelia
+# Runs authelia directly. The image's entrypoint would chown the read-only /config.
+Exec=authelia --config /config/configuration.yml
+PublishPort=127.0.0.1:9091:9091
+Volume=/etc/authelia/config:/config:ro
+Volume=/etc/authelia/secrets:/secrets:ro
+Volume=/var/lib/authelia:/data
+Environment=AUTHELIA_SESSION_SECRET_FILE=/secrets/session
+Environment=AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE=/secrets/storage
+Environment=AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE=/secrets/jwt
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

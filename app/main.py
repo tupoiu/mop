@@ -5,7 +5,7 @@ Responsibilities:
   session_locks on app.state.
 - Static mount: serve frontend/ so GET / delivers index.html.
 - Route registration: all /api/* routes are defined here. Access control is
-  handled by the reverse proxy (Caddy basic auth), not by the app.
+  handled by the reverse proxy (Caddy and Authelia), not by the app.
 """
 
 import asyncio

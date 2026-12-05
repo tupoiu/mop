@@ -120,23 +120,21 @@ Backend code lives in `app/backends/`.
 request that reaches the process, so the process must never be directly reachable from
 the internet.
 
-The deployed setup puts Caddy in front of it (see the `Caddyfile` in the repo root),
-which applies HTTP basic auth to everything and reverse-proxies to the app on
-`APP_PORT`:
+The deployed setup puts Caddy in front of it. Caddy asks
+[Authelia](https://www.authelia.com/) about every request (`forward_auth`), and
+Authelia keeps the login in a session cookie on `mopapp.co.uk`. The cookie also goes
+with the voice call's audio socket, so a call needs no second login. See
+`specs/authelia-auth/spec.md`.
 
-```
-{$SITE_ADDRESS} {
-	basic_auth {
-		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
-	}
-	reverse_proxy localhost:{$APP_PORT:8000}
-}
-```
+- `Caddyfile` in the repo root is an example. Set `SITE_ADDRESS`, `AUTH_ADDRESS` and
+  `APP_PORT` in the `.env` file that Caddy's systemd unit reads.
+- `installs/authelia.sh <username>` runs Authelia in podman under a systemd Quadlet
+  unit, on `127.0.0.1:9091`. It asks for the password the first time and makes the
+  secrets in `/etc/authelia/secrets/`. It needs podman 4.4 or later.
+- A login lasts 12 hours, or 1 hour idle. With "Remember me", it lasts 14 days.
 
-Generate the password hash with `caddy hash-password` and set `SITE_ADDRESS`,
-`BASIC_AUTH_USER`, `BASIC_AUTH_HASH` and `APP_PORT` in the `.env` file that Caddy's
-systemd unit reads. Bind the app itself to localhost so the only route in is through
-Caddy.
+Bind the app itself to localhost so the only route in is through Caddy. The app does not
+read `Remote-User` yet. Caddy replaces any `Remote-User` header a client sends.
 
 For self-hosted deployments, consider using [Tailscale](https://tailscale.com/kb/1223/funnel/) to expose the server securely without opening firewall ports.
 
@@ -163,9 +161,8 @@ All variables can be placed in a `.env` file (copy from `.env.example`).
 | `VOICE_LOG_DIR` | No | `voice-logs` | Each voice call writes its full record here, one JSONL file per call: the engine's trace, and every model call's prompt and reply. Nothing in the app reads it back. |
 | `VOICE_REPORTER` | No | `on` | `on` or `off`. A reporter hides reports that a later report covers or contradicts, during a voice call. Each review is one call to the fast model. |
 | `ANTHROPIC_MODEL` | No | SDK default | Claude model identifier, `claude_code` backend only. Leave unset to use the SDK default (e.g. `claude-sonnet-4-6`). |
-| `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mop.example.com`. |
-| `BASIC_AUTH_USER` | Caddy only | — | Basic-auth username Caddy checks. |
-| `BASIC_AUTH_HASH` | Caddy only | — | Password hash from `caddy hash-password`. |
+| `SITE_ADDRESS` | Caddy only | — | Public address Caddy serves, e.g. `mopapp.co.uk`. |
+| `AUTH_ADDRESS` | Caddy only | — | Authelia's login page, e.g. `auth.mopapp.co.uk`. |
 | `APP_PORT` | Caddy only | `8000` | Port Caddy reverse-proxies to. |
 
 ---
