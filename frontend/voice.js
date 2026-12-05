@@ -337,14 +337,17 @@ export function watchVoice() {
     };
   }
 
-  function closeMic(mic) {
+  // Stop the microphone and the audio at once. The socket closes when `after` settles,
+  // so a hang-up posted before it reaches the server first.
+  function closeMic(mic, after = Promise.resolve()) {
     if (!mic) return;
-    if (mic.socket) {
-      mic.socket.onclose = null;
-      mic.socket.close();
-    }
     if (mic.stream) for (const track of mic.stream.getTracks()) track.stop();
     mic.context.close().catch(() => {});
+    const socket = mic.socket;
+    if (!socket) return;
+    socket.onclose = null;
+    socket.onmessage = null;
+    after.then(() => socket.close());
   }
 
   // --- The call ---
@@ -454,11 +457,11 @@ export function watchVoice() {
     const ended = call;
     call = null;
     post({ type: "hangup", text: reason }, ended);
-    // The stream is closed after the hang-up is sent.
+    // The stream and the socket are closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());
     clearTimeout(floorTimer);
     cutSpeech();
-    closeMic(ended.mic);
+    closeMic(ended.mic, sending);
     userSpeaking = false;
     panel.hide();
     if (state.activeSessionId === ended.sessionId) endTurn();

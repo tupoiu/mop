@@ -238,6 +238,8 @@ def _build_stub_app() -> FastAPI:
     voice_sockets: dict[str, WebSocket] = {}
     # What the stub's server says down each call's socket: announcements and audio.
     voice_out: dict[str, asyncio.Queue[str | bytes]] = {}
+    # The order the server saw the page's hang-up and its audio socket close.
+    voice_order: dict[str, list[str]] = {}
     # Test switches: hold each snippet's end until released; fail the next snippet's speech.
     speech = {"hold": False, "fail": False}
     held: list[tuple[str, bytes]] = []
@@ -315,6 +317,7 @@ def _build_stub_app() -> FastAPI:
     @app.post("/api/voice/{call_id}/input", status_code=204)
     async def voice_input(call_id: str, body: _VoiceInput) -> None:
         voice_inputs[call_id].append(body.model_dump())
+        voice_order.setdefault(call_id, []).append(body.type)
         await voice_queues[call_id].put(body.model_dump())
 
     @app.websocket("/api/voice/{call_id}/audio")
@@ -337,6 +340,11 @@ def _build_stub_app() -> FastAPI:
             while True:
                 voice_audio[call_id] += len(await websocket.receive_bytes())
         sender.cancel()
+        voice_order.setdefault(call_id, []).append("audio closed")
+
+    @app.get("/api/test/voice-order")
+    async def get_voice_order() -> list[str]:
+        return list(voice_order.values())[-1] if voice_order else []
 
     @app.post("/api/test/voice-speech")
     async def voice_speech(body: dict[str, bool]) -> None:

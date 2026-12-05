@@ -225,6 +225,16 @@ def test_escape_hangs_up(page: Page, stub_url: str) -> None:
     assert not _streams(page)
 
 
+def test_the_hang_up_reaches_the_server_before_the_audio_socket_closes(
+    page: Page, stub_url: str
+) -> None:
+    # A live call ended by the button was logged as "the audio stream closed".
+    _open(page, stub_url)
+    _start(page, stub_url)
+    page.locator("#voice-toggle").click()
+    _wait_equal(lambda: _get(stub_url, "/api/test/voice-order")[-2:], ["hangup", "audio closed"])
+
+
 def test_a_lost_audio_stream_ends_the_call(page: Page, stub_url: str) -> None:
     _open(page, stub_url)
     _start(page, stub_url)
