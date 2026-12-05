@@ -2,6 +2,7 @@
 // fetch + ReadableStream, because native EventSource cannot POST a body.
 
 import { applyAllyMetrics, applyAllySummary, showUsage } from "./ally.js";
+import { LOGGED_OUT, loggedOut, request } from "./api.js";
 import { watchForQuestion } from "./questions.js";
 import { loadSessions, selectSession } from "./sessions.js";
 import { state } from "./state.js";
@@ -91,9 +92,8 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
   document.addEventListener("mop:active-session", onSwitch);
 
   try {
-    const resp = await fetch(`/api/sessions/${sessionId}/messages`, {
+    const resp = await request(`/api/sessions/${sessionId}/messages`, {
       method: "POST",
-      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         content: userContent,
@@ -106,6 +106,10 @@ export async function streamTurn(sessionId, userContent, onBusyChange = () => {}
       addNotice("This chat is still answering. Wait for it to finish, then send again.", {
         error: true,
       });
+      return;
+    }
+    if (loggedOut(resp)) {
+      addNotice(LOGGED_OUT, { error: true });
       return;
     }
     if (!resp.ok) {

@@ -1,6 +1,8 @@
 // Message text search for the palette's "//" mode. No DOM.
 // See specs/command-palette/spec.md.
 
+import { LOGGED_OUT, loggedOut, request } from "./api.js";
+
 export const TEXT_PREFIX = "//";
 export const MIN_QUERY = 2;
 const DEBOUNCE_MS = 150;
@@ -33,7 +35,8 @@ export function snippetMatch(hit) {
 
 async function fetchHits(query, signal) {
   const params = new URLSearchParams({ q: query, limit: String(LIMIT) });
-  const resp = await fetch(`/api/search?${params}`, { credentials: "include", signal });
+  const resp = await request(`/api/search?${params}`, { signal });
+  if (loggedOut(resp)) throw new Error(LOGGED_OUT);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return (await resp.json()).results;
 }

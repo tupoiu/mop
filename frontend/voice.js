@@ -6,6 +6,7 @@
 // What the server heard, and the chat's turn, arrive on the call's event stream.
 
 import { showUsage } from "./ally.js";
+import { LOGGED_OUT, loggedOut, request } from "./api.js";
 import { isCheckinOpen } from "./checkins.js";
 import { watchForQuestion } from "./questions.js";
 import { createSession, historyLoaded, loadSessions } from "./sessions.js";
@@ -154,9 +155,8 @@ export function watchVoice() {
     if (!to || !to.id) return;
     sending = sending
       .then(() =>
-        fetch(`/api/voice/${to.id}/input`, {
+        request(`/api/voice/${to.id}/input`, {
           method: "POST",
-          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }),
@@ -434,18 +434,19 @@ export function watchVoice() {
       began: performance.now(),
     };
     call = mine;
+    state.inCall = true;
     panel.show();
     render();
     let reason = "The call's stream ended.";
     try {
       await mic.ready;
-      const resp = await fetch(`/api/sessions/${sessionId}/voice`, {
+      const resp = await request(`/api/sessions/${sessionId}/voice`, {
         method: "POST",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ web_search: state.web.search, web_fetch: state.web.fetch }),
         signal: mine.abort.signal,
       });
+      if (loggedOut(resp)) throw new Error(LOGGED_OUT);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       for await (const { type, data } of sseEvents(resp.body)) {
         if (call !== mine) break;
@@ -455,6 +456,9 @@ export function watchVoice() {
     } catch (err) {
       if (err.name === "NotAllowedError") {
         reason = "Voice call ended: the microphone is not allowed.";
+        addNotice(reason, { error: true });
+      } else if (err.message === LOGGED_OUT) {
+        reason = LOGGED_OUT;
         addNotice(reason, { error: true });
       } else if (err.name !== "AbortError") {
         reason = `Voice call error: ${err.message}`;
@@ -471,6 +475,7 @@ export function watchVoice() {
     if (!call) return;
     const ended = call;
     call = null;
+    state.inCall = false;
     post({ type: "hangup", text: reason }, ended);
     // The stream and the socket are closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());

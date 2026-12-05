@@ -16,4 +16,6 @@ export const state = {
   modelChoices: [],
   // Turns in flight: session id -> AbortController.
   turns: new Map(),
+  // True while a voice call is on.
+  inCall: false,
 };
