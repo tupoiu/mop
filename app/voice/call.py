@@ -40,6 +40,7 @@ from app.voice.models import (
     RunTurn,
     fast_system,
 )
+from app.voice.speak import HttpVoice, Voice, audio_frame, speakable
 from app.voice.tools import ChatTools
 from app.voice.transcribe import HttpTranscriber, Transcriber
 
@@ -48,10 +49,12 @@ logger = logging.getLogger(__name__)
 # The chat history a call starts with: the newest messages that fit, each one cut.
 HISTORY_CHARS = 24_000
 HISTORY_MESSAGE_CHARS = 2_000
-# Speech length is a guess until the browser says the speech ended.
+# Speech length is a guess until the audio is made. Kokoro at speed 0.93 is about this fast.
 SPEECH_CHARS_PER_SECOND = 19.0
-# If the browser never says so, the speech is over after the guess plus this.
-SPEECH_GRACE_SECONDS = 4.0
+# If the page never says the audio ended, it is over at its length plus this.
+SPEECH_GRACE_SECONDS = 1.0
+# A failed speech request with no audio sent is tried once more.
+SPEECH_TRIES = 2
 
 _SETUP = (
     "You are on a live voice call that the user started from a chat in the app mop. "
@@ -91,32 +94,90 @@ def base_context(history: list[MessageRow]) -> list[Msg]:
     return [Msg("system", _SETUP), *reversed(kept)]
 
 
-class BrowserSpeaker:
-    """Speech happens in the browser. A snippet ends when the browser says so."""
+class ServerSpeaker:
+    """Speech is made on the server and streamed to the page over the audio socket.
 
-    def __init__(self, outbox: "asyncio.Queue[bytes]") -> None:
-        self._outbox = outbox
+    A snippet ends when the page says it finished playing, or at its exact length plus
+    a grace. See speech-output.md.
+    """
+
+    def __init__(self, audio_out: "asyncio.Queue[str | bytes]", voice: Voice, log: CallLog) -> None:
+        self._audio_out = audio_out
+        self._voice = voice
+        self._log = log
         self._ended: dict[str, asyncio.Event] = {}
 
     def seconds(self, text: str) -> float:
         return round(0.3 + len(text) / SPEECH_CHARS_PER_SECOND, 3)
 
+    def _announce(self, snippet: str, text: str, rate: int | None, error: str | None) -> None:
+        message = {"type": "say", "snippet": snippet, "text": text, "rate": rate, "error": error}
+        self._audio_out.put_nowait(json.dumps(message, ensure_ascii=False))
+
     async def say(self, snippet: str, text: str) -> None:
+        loop = asyncio.get_running_loop()
+        words = speakable(text)
         ended = self._ended[snippet] = asyncio.Event()
-        self._outbox.put_nowait(frame("say", {"snippet": snippet, "text": text}))
+        began = loop.time()
+        first: float | None = None
+        samples = 0
+        rate = 0
+        errors: list[str] = []
         try:
-            await asyncio.wait_for(ended.wait(), self.seconds(text) + SPEECH_GRACE_SECONDS)
-        except TimeoutError:
-            logger.info("voice snippet %s: the browser did not report its end", snippet)
+            for _ in range(SPEECH_TRIES):
+                try:
+                    async with self._voice.speak(words) as speech:
+                        rate = speech.rate
+                        carry = b""
+                        async for chunk in speech.chunks:
+                            data = carry + chunk
+                            # 16-bit samples: an odd byte waits for the next chunk.
+                            whole = len(data) - len(data) % 2
+                            carry = data[whole:]
+                            if not whole:
+                                continue
+                            if first is None:
+                                # Announced with its first audio, so a failure before
+                                # any audio gives the page one announcement only.
+                                self._announce(snippet, words, rate, None)
+                                first = loop.time()
+                            samples += whole // 2
+                            self._audio_out.put_nowait(audio_frame(snippet, data[:whole]))
+                        self._audio_out.put_nowait(audio_frame(snippet, b""))
+                    break
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    errors.append(f"{type(error).__name__}: {error}")
+                    logger.warning("voice speech for %s failed: %s", snippet, errors[-1])
+                    # Audio already sent would play twice. Only a request with none is retried.
+                    if first is not None:
+                        break
+            if first is None:
+                self._announce(snippet, words, None, errors[-1] if errors else "no audio")
+                return
+            left = samples / rate - (loop.time() - first)
+            try:
+                await asyncio.wait_for(ended.wait(), max(left, 0.0) + SPEECH_GRACE_SECONDS)
+            except TimeoutError:
+                logger.info("voice snippet %s: the page did not report its end", snippet)
         finally:
             del self._ended[snippet]
+            self._log.write(
+                "speech",
+                snippet=snippet,
+                model=self._voice.model,
+                first_audio_seconds=round(first - began, 3) if first is not None else None,
+                audio_seconds=round(samples / rate, 2) if rate else None,
+                errors=errors,
+            )
 
     def spoken(self, snippet: str) -> None:
-        """The browser finished speaking the snippet."""
+        """The page finished playing the snippet."""
         if snippet in self._ended:
             self._ended[snippet].set()
         else:
-            logger.info("voice snippet %s: the browser reported its end after the timeout", snippet)
+            logger.info("voice snippet %s: the page reported its end after the timeout", snippet)
 
 
 class Hearing:
@@ -213,11 +274,13 @@ class Call:
     id: str
     session_id: str
     engine: Engine
-    speaker: BrowserSpeaker
+    speaker: ServerSpeaker
     # Frames for the browser, in order.
     outbox: "asyncio.Queue[bytes]"
     log: CallLog
     hearing: Hearing
+    # Messages for the page's audio socket: speech announcements (text) and audio (bytes).
+    audio_out: "asyncio.Queue[str | bytes]"
     # Why the call ended. A stream that closes on its own keeps this one.
     reason: str = "The page closed the call's stream."
 
@@ -290,7 +353,19 @@ def start_call(
         "start", call_id=call_id, session_id=session_id, fast_model=fast, reporter_model=reporter
     )
     tools = ChatTools(db_path, session_id, web_fetch)
-    speaker = BrowserSpeaker(outbox)
+    audio_out: asyncio.Queue[str | bytes] = asyncio.Queue()
+    speaker = ServerSpeaker(
+        audio_out,
+        HttpVoice(
+            settings.voice_tts_url,
+            settings.voice_tts_model,
+            settings.voice_tts_voice,
+            settings.voice_tts_provider,
+            settings.voice_tts_speed,
+            settings.voice_tts_api_key,
+        ),
+        log,
+    )
     engine = Engine(
         Trace(_Forwarder(session_id, outbox, log), keep=False),
         speaker,
@@ -323,4 +398,4 @@ def start_call(
         reporter,
         log.path,
     )
-    return Call(call_id, session_id, engine, speaker, outbox, log, hearing)
+    return Call(call_id, session_id, engine, speaker, outbox, log, hearing, audio_out)

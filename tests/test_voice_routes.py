@@ -37,6 +37,7 @@ async def client(
     # The test's browser never reports the end of speech. Do not wait for it.
     monkeypatch.setattr(voice_call, "SPEECH_GRACE_SECONDS", 0.0)
     monkeypatch.setattr(voice_call, "SPEECH_CHARS_PER_SECOND", 10_000.0)
+    monkeypatch.setattr("app.voice.speak.HttpVoice.speak", _fake_speak)
 
     from app.main import app
 
@@ -85,6 +86,34 @@ def fast_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
 
     monkeypatch.setattr("app.backends.claude_code.ClaudeCodeBackend.complete", complete)
     return calls
+
+
+# The fake speech endpoint: 2 ms of audio at 8 kHz, in two chunks, one of odd length.
+FAKE_RATE = 8000
+FAKE_CHUNKS = (b"\x01" * 17, b"\x02" * 15)
+
+
+@contextlib.asynccontextmanager
+async def _fake_speak(self: Any, text: str) -> AsyncIterator[Any]:
+    from app.voice.speak import Speech
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for chunk in FAKE_CHUNKS:
+            yield chunk
+
+    yield Speech(FAKE_RATE, chunks())
+
+
+def _spoken(call: voice_call.Call) -> tuple[list[dict[str, Any]], list[bytes]]:
+    """What the call sent down the audio socket: announcements, then audio messages."""
+    said, audio = [], []
+    while not call.audio_out.empty():
+        message = call.audio_out.get_nowait()
+        if isinstance(message, str):
+            said.append(json.loads(message))
+        else:
+            audio.append(message)
+    return said, audio
 
 
 def _chat_model(monkeypatch: pytest.MonkeyPatch, *events: Any) -> list[str]:
@@ -260,9 +289,13 @@ async def test_a_spoken_question_gets_a_quick_line_a_chat_turn_and_a_spoken_summ
     assert turn[1] == ("text", {"text": CHAT_REPLY, "message_ord": 2, "turn": 1})
     assert turn[2][0] == "done"
     # Roylance speaks at once, then says the summary of the chat's reply.
-    said = [d for n, d in frames if n == "say"]
-    assert said == [{"snippet": "S1", "text": "Let me look."}, {"snippet": "S2", "text": SUMMARY}]
-    assert names.index("say") < names.index("user_message") + 3
+    said, audio = _spoken(call)
+    assert [(d["snippet"], d["text"], d["rate"]) for d in said] == [
+        ("S1", "Let me look.", FAKE_RATE),
+        ("S2", SUMMARY, FAKE_RATE),
+    ]
+    # Each snippet's audio: whole 16-bit samples, then an empty message that ends it.
+    assert audio[:3] == [b"\x02S1" + b"\x01" * 16, b"\x02S1\x01" + b"\x02" * 15, b"\x02S1"]
     assert [n for n in names if n == "latency"] == ["latency"]
     # The engine's trace reaches the browser, without the agents' whole chats.
     traces = [d for n, d in frames if n == "trace"]

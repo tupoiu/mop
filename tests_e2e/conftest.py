@@ -236,12 +236,42 @@ def _build_stub_app() -> FastAPI:
     # Microphone bytes the page streamed, and the open audio socket, for each call.
     voice_audio: dict[str, int] = {}
     voice_sockets: dict[str, WebSocket] = {}
+    # What the stub's server says down each call's socket: announcements and audio.
+    voice_out: dict[str, asyncio.Queue[str | bytes]] = {}
+    # Test switches: hold each snippet's end until released; fail the next snippet's speech.
+    speech = {"hold": False, "fail": False}
+    held: list[tuple[str, bytes]] = []
+
+    def say(call_id: str, snippet: str, text: str) -> None:
+        """Speak as the server does: an announcement, 0.2 s of audio at 24 kHz, an end."""
+        out = voice_out[call_id]
+        header = bytes([len(snippet)]) + snippet.encode()
+        if speech["fail"]:
+            speech["fail"] = False
+            message = {
+                "type": "say",
+                "snippet": snippet,
+                "text": text,
+                "rate": None,
+                "error": "HTTPStatusError: 503",
+            }
+            out.put_nowait(json.dumps(message))
+            return
+        message = {"type": "say", "snippet": snippet, "text": text, "rate": 24000, "error": None}
+        out.put_nowait(json.dumps(message))
+        for _ in range(2):
+            out.put_nowait(header + b"\0\0" * 2400)
+        if speech["hold"]:
+            held.append((call_id, header))
+        else:
+            out.put_nowait(header)
 
     @app.post("/api/sessions/{session_id}/voice")
     async def start_voice(session_id: str) -> StreamingResponse:
         call_id = f"call-{len(voice_queues) + 1}"
         queue = voice_queues[call_id] = asyncio.Queue()
         voice_inputs[call_id] = []
+        voice_out[call_id] = asyncio.Queue()
 
         def trace(actor: str, kind: str, text: str, **more: object) -> bytes:
             return _voice_frame(
@@ -264,7 +294,7 @@ def _build_stub_app() -> FastAPI:
                 if body["type"] in ("utterance", "_hear"):
                     yield trace("TA1(F)", "spawn", "Fresh agent.", state="working")
                     yield trace("Chat", "spawn", "Fresh agent.", state="working")
-                    yield _voice_frame("say", {"snippet": "S1", "text": "Let me look."})
+                    say(call_id, "S1", "Let me look.")
                     yield _voice_frame("latency", {"seconds": 0.4})
                 elif body == {"type": "spoken", "text": None, "snippet": "S1"}:
                     yield _voice_frame("user_message", {"text": "what is the tide doing"})
@@ -274,10 +304,7 @@ def _build_stub_app() -> FastAPI:
                     yield trace("Summary", "spawn", "The summary agent.", state="working")
                     yield trace("Summary", "state", "Summary over.", state="idle")
                     yield trace("Chat", "state", "Task finished.", state="idle")
-                    yield _voice_frame(
-                        "say",
-                        {"snippet": "S2", "text": "**Hello** world. The rest is on `screen`."},
-                    )
+                    say(call_id, "S2", "Hello world. The rest is on screen.")
 
         return StreamingResponse(
             stream(),
@@ -295,9 +322,30 @@ def _build_stub_app() -> FastAPI:
         await websocket.accept()
         voice_sockets[call_id] = websocket
         voice_audio[call_id] = 0
+
+        async def send() -> None:
+            out = voice_out[call_id]
+            while True:
+                message = await out.get()
+                if isinstance(message, str):
+                    await websocket.send_text(message)
+                else:
+                    await websocket.send_bytes(message)
+
+        sender = asyncio.create_task(send())
         with contextlib.suppress(WebSocketDisconnect):
             while True:
                 voice_audio[call_id] += len(await websocket.receive_bytes())
+        sender.cancel()
+
+    @app.post("/api/test/voice-speech")
+    async def voice_speech(body: dict[str, bool]) -> None:
+        """Switch `hold` or `fail`. Turning `hold` off ends the held snippets."""
+        speech.update(body)
+        if not speech["hold"]:
+            for call_id, header in held:
+                voice_out[call_id].put_nowait(header)
+            held.clear()
 
     @app.post("/api/test/voice-hear")
     async def voice_hear(body: _VoiceInput) -> None:

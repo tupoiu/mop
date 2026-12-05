@@ -127,14 +127,15 @@ It is logged (`voice first word`) and shown in the panel.
   `speech_start` (with the text heard of a cut snippet), `speech_abandoned`,
   `spoken` (a snippet ended), `hangup` (with why the page ended the call, for the logs).
   `utterance` is still accepted. Only tests send it.
-- Stream events: `call`, `say`, `hearing` (the server heard speech start), `heard`
+- Stream events: `call`, `hearing` (the server heard speech start), `heard`
   (the transcript, or `lost`), `trace`, `latency`, `ended`, and the chat turn's events:
   `user_message`, then the same events a typed message streams.
 
 ## Privacy
 
 Each utterance's audio goes to the transcription provider (`VOICE_STT_URL`) and is
-saved under `voice-logs/{call}/`. Speech output (`speechSynthesis`) is local.
+saved under `voice-logs/{call}/`. Roylance's words go to the speech provider
+(`VOICE_TTS_URL`).
 
 ## Code
 
@@ -146,7 +147,6 @@ saved under `voice-logs/{call}/`. Speech output (`speechSynthesis`) is local.
 
 ## Not built
 
-- Server-side speech output: `speech-output.md`.
 - The chat is not marked busy during Chat's turn. A typed message then gets "still answering".
 - Chat's progress during a long turn. Roylance hears nothing from Chat until the reply ends.
 - Hanging up should not cancel Chat's turn. A typed message's turn goes on when you leave the

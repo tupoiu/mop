@@ -2,7 +2,7 @@
 
 Read the intent (`roadmap/INTENT-interactive-voice-call.md`) before editing this spec.
 
-Status: not built. This replaces the browser's `speechSynthesis` in live voice calls
+Status: built (2026-12-05). This replaces the browser's `speechSynthesis` in live voice calls
 (`specs/voice/spec.md`). It goes with server-side speech recognition
 (`speech-recognition.md`) and uses its audio WebSocket. MindRoom's `cascaded` mode does
 the same: the agent's text goes to a speech endpoint, and the audio is streamed to the client.
@@ -62,23 +62,27 @@ The latency log records it for each snippet.
   page reports `spoken`. If that report never comes, the snippet ends at its exact length
   plus 1 s.
 - **Audio out.** The speech-recognition socket, `/api/voice/{call_id}/audio`, carries
-  audio both ways. Each server message is a binary frame with a short header (snippet id,
-  sequence number) and PCM. `say` frames on the event stream still carry the text, for the
-  caption and the log.
-- **Playback.** An `AudioWorklet` plays a queue of PCM chunks and reports the playback
-  position. `cut` empties the queue. The page posts `spoken` when the queue of a finished
-  snippet runs dry, and `speech_start` with the playback position when the user cuts in.
+  audio both ways. A snippet is a text message, `{"type": "say", snippet, text, rate, error}`,
+  sent with its first audio, then binary messages: one byte of id length, the snippet id,
+  then 16-bit PCM. A message with no PCM ends the snippet. All of it goes down one socket,
+  so the announcement always comes before its audio. The event stream no longer carries `say`.
+- **Playback.** Each PCM piece becomes an `AudioBuffer`, scheduled right after the one
+  before, in the audio context made in the call button's tap. A cut stops every scheduled
+  piece. The page posts `spoken` when the last piece of a finished snippet has played, and
+  `speech_start` with the text up to the playback position when the user cuts in.
+- **Failure.** A request that failed before any audio is tried once more. Audio already sent
+  is never sent again. A snippet with no audio is announced with `rate: null` and the error.
 - **Cancel.** On `speech_start` the engine cancels the speech task. The HTTP request to the
   speech endpoint is closed, so no more of it is paid for.
 - **Echo.** The output goes through the page's own audio graph, so `getUserMedia`'s echo
   cancellation can remove it. Barge-in on speakers might then work. Test it.
-- **Logs.** The call log records the speech model, the time to first byte, and the audio
-  length for each snippet. The audio is not saved. The text and model are enough to make it again.
+- **Logs.** The call log records the speech model, the time to first audio, and the audio
+  length for each snippet (`speech` records). The audio is not saved. The text and model are enough to make it again.
 - **One path.** `speechSynthesis`, `speakable()`'s stall timer and the iOS unlock utterance
   are removed. `speakable()` stays: the speech model is given words, not Markdown.
 
 Code: `app/voice/speak.py` (the speech client), `ServerSpeaker` in `app/voice/call.py`, the
-socket in `app/voice_routes.py`, `frontend/voice.js` and a worklet in `frontend/voice-play.js`.
+socket in `app/voice_routes.py`, and `frontend/voice.js`.
 
 ## Tests
 

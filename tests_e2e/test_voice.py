@@ -1,8 +1,8 @@
 """The voice call's page side.
 
 Chromium's fake microphone plays a tone, which the real capture worklet streams to the
-stub's audio socket. The stub stands in for the server's hearing: a test makes it "hear"
-words. Headless Chromium has no voices, so speech out is a fake.
+stub's audio socket. The stub stands in for the server: a test makes it "hear" words,
+and it sends speech down the socket as the server does (announcement, PCM, end).
 """
 
 import json
@@ -12,43 +12,29 @@ from collections.abc import Callable
 
 from playwright.sync_api import Page, expect
 
-# The fake voice speaks for 10 ms, or until `__releaseSpeech()` while `__holdSpeech` is set.
-# `__sent` counts the microphone bytes the page has streamed.
-_FAKE_SPEECH = """
-window.__spoken = [];
-window.__unlocks = [];
-window.__cancels = 0;
-window.__holdSpeech = false;
-window.__pending = null;
+# `__sent` counts the microphone bytes the page streamed. `__contexts` records whether
+# each audio context was made inside a user gesture.
+_WATCH = """
 window.__sent = 0;
 const send = WebSocket.prototype.send;
 WebSocket.prototype.send = function (data) {
   window.__sent += data.byteLength || 0;
   return send.call(this, data);
 };
-window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
-window.__releaseSpeech = () => { const u = window.__pending; window.__pending = null; u.onend(); };
-Object.defineProperty(window, "speechSynthesis", { value: {
-  speak(u) {
-    // An empty utterance only unlocks speech. iOS Safari needs one inside a tap.
-    if (u.text === "") {
-      window.__unlocks.push(navigator.userActivation.isActive);
-      return;
-    }
-    window.__spoken.push({ text: u.text });
-    window.__pending = u;
-    if (window.__holdSpeech) u.onboundary({ charIndex: 6 });
-    else setTimeout(window.__releaseSpeech, 10);
-  },
-  cancel() { window.__cancels += 1; window.__pending = null; },
-}});
+window.__contexts = [];
+const Context = window.AudioContext;
+window.AudioContext = class extends Context {
+  constructor(...args) {
+    super(...args);
+    window.__contexts.push(navigator.userActivation.isActive);
+  }
+};
 """
-
-_HOLD = "() => { window.__holdSpeech = true; }"
 
 
 def _open(page: Page, stub_url: str) -> None:
-    page.add_init_script(_FAKE_SPEECH)
+    _speech(stub_url, hold=False, fail=False)
+    page.add_init_script(_WATCH)
     page.goto(f"{stub_url}/")
     page.locator("#session-list li").first.click()
 
@@ -66,6 +52,15 @@ def _post(stub_url: str, path: str, body: dict[str, object] | None = None) -> No
         method="POST",
     )
     urllib.request.urlopen(request).close()
+
+
+def _speech(stub_url: str, **switches: bool) -> None:
+    """Hold each snippet's end until released, or fail the next snippet's speech."""
+    _post(stub_url, "/api/test/voice-speech", dict(switches))
+
+
+def _speaking(page: Page) -> None:
+    expect(page.locator("#voice-state")).to_have_text("Roylance is speaking")
 
 
 def _hear(stub_url: str, text: str) -> None:
@@ -118,17 +113,8 @@ def test_a_spoken_question_is_answered_aloud_and_on_screen(page: Page, stub_url:
     assert page.evaluate("() => window.__sent") % 1024 == 0
     _hear(stub_url, "what is the tide doing")
 
-    # Roylance speaks twice: at once, then when the chat's reply is in.
-    page.wait_for_function("() => window.__spoken.length === 2")
-    spoken = page.evaluate("() => window.__spoken")
-    # Markdown marks are not read aloud.
-    assert [s["text"] for s in spoken] == ["Let me look.", "Hello world. The rest is on screen."]
-
-    # The chat's own turn is drawn like a typed message.
-    expect(page.locator(".bubble.user")).to_have_text(["what is the tide doing"])
-    expect(page.locator(".bubble.assistant")).to_have_text(["Hello", "world"])
-
-    # The page tells the server when the user took the floor, and what it said.
+    # Roylance speaks twice: at once, then when the chat's reply is in. The page plays
+    # each snippet's audio and reports its end.
     _wait_equal(
         lambda: _inputs(stub_url),
         [
@@ -137,6 +123,10 @@ def test_a_spoken_question_is_answered_aloud_and_on_screen(page: Page, stub_url:
             {"type": "spoken", "text": None, "snippet": "S2"},
         ],
     )
+
+    # The chat's own turn is drawn like a typed message.
+    expect(page.locator(".bubble.user")).to_have_text(["what is the tide doing"])
+    expect(page.locator(".bubble.assistant")).to_have_text(["Hello", "world"])
 
     # The panel shows the call: state, caption, the agents still on it, the log.
     expect(page.locator("#voice-state")).to_have_text("listening")
@@ -151,14 +141,14 @@ def test_without_headphones_the_microphone_is_muted_while_roylance_speaks(
 ) -> None:
     page.add_init_script("localStorage.setItem('mop-voice-duplex', 'off')")
     _open(page, stub_url)
-    page.evaluate(_HOLD)
+    _speech(stub_url, hold=True)
     _start(page, stub_url)
     _hear(stub_url, "what is the tide doing")
-    page.wait_for_function("() => window.__spoken.length === 1")
+    _speaking(page)
     assert not _streams(page)
-    # The stub answers S1's end with S2. Let both finish.
-    page.evaluate("() => { window.__holdSpeech = false; window.__releaseSpeech(); }")
-    page.wait_for_function("() => window.__spoken.length === 2")
+    # S1 ends. The stub answers with S2, which ends too.
+    _speech(stub_url, hold=False)
+    _wait_equal(lambda: _types(stub_url), ["speech_start", "spoken", "spoken"])
     assert _streams(page, 600)
 
 
@@ -167,47 +157,57 @@ def test_with_headphones_speech_the_server_hears_cuts_roylance_off(
 ) -> None:
     # Headphones are the default.
     _open(page, stub_url)
-    page.evaluate(_HOLD)
+    _speech(stub_url, hold=True)
     _start(page, stub_url)
     _hear(stub_url, "what is the tide doing")
-    page.wait_for_function("() => window.__spoken.length === 1")
+    _speaking(page)
     # The microphone streams while Roylance speaks.
     assert _streams(page)
 
     _hear(stub_url, "stop there")
-    page.wait_for_function("() => window.__cancels === 1")
-    # The server learns what the user heard of the snippet they cut off.
-    _wait_equal(
-        lambda: _inputs(stub_url)[1:],
-        [{"type": "speech_start", "text": "Let me", "snippet": None}],
-    )
+    expect(page.locator("#voice-state")).not_to_have_text("Roylance is speaking")
+    # The server learns how much of the snippet the user heard, by the playback time.
+    _wait_equal(lambda: _types(stub_url), ["speech_start", "speech_start"])
+    heard = _inputs(stub_url)[1]["text"]
+    assert isinstance(heard, str)
+    assert "Let me look.".startswith(heard)
 
 
 def test_space_cuts_roylance_off_and_unmutes_the_microphone(page: Page, stub_url: str) -> None:
     page.add_init_script("localStorage.setItem('mop-voice-duplex', 'off')")
     page.clock.install()
     _open(page, stub_url)
-    page.evaluate(_HOLD)
+    _speech(stub_url, hold=True)
     _start(page, stub_url)
     _hear(stub_url, "what is the tide doing")
-    page.wait_for_function("() => window.__spoken.length === 1")
-    expect(page.locator("#voice-state")).to_have_text("Roylance is speaking")
+    _speaking(page)
 
     # Focus is still on the voice button. Space must interrupt, not press the button.
     expect(page.locator("#voice-toggle")).to_be_focused()
     page.keyboard.press("Space")
     expect(page.locator("#voice-toggle")).to_have_text("end call")
-    page.wait_for_function("() => window.__cancels === 1")
-    _wait_equal(
-        lambda: _inputs(stub_url)[1:],
-        [{"type": "speech_start", "text": "Let me", "snippet": None}],
-    )
-    page.clock.run_for(1000)
+    expect(page.locator("#voice-state")).not_to_have_text("Roylance is speaking")
+    _wait_equal(lambda: _types(stub_url), ["speech_start", "speech_start"])
     assert _streams(page)
 
     # Nothing is said: after 5 s Roylance may carry on.
     page.clock.run_for(5000)
     _wait_equal(lambda: _types(stub_url)[2:], ["speech_abandoned"])
+
+
+def test_speech_that_failed_on_the_server_is_shown_as_a_caption(page: Page, stub_url: str) -> None:
+    _open(page, stub_url)
+    _start(page, stub_url)
+    _speech(stub_url, fail=True)
+    _hear(stub_url, "what is the tide doing")
+    expect(page.locator("#voice-caption")).to_have_text("Let me look.")
+    expect(page.locator("#voice-log-list li").last).to_contain_text(
+        "Speech  error: S1: HTTPStatusError: 503"
+    )
+    expect(page.locator("#voice-state")).not_to_have_text("Roylance is speaking")
+    # The server does not wait for a snippet it could not voice.
+    page.wait_for_timeout(300)
+    assert _types(stub_url) == ["speech_start"]
 
 
 def test_escape_hangs_up(page: Page, stub_url: str) -> None:
@@ -275,28 +275,13 @@ def test_a_checkin_ends_the_call_only_if_unanswered_for_two_minutes(
     )
 
 
-def test_a_voice_that_never_ends_its_speech_does_not_hang_the_call(
-    page: Page, stub_url: str
-) -> None:
-    _open(page, stub_url)
-    # The fake voice holds its speech and never reports the end.
-    page.evaluate(_HOLD)
-    _start(page, stub_url)
-    _hear(stub_url, "what is the tide doing")
-    page.wait_for_function("() => window.__spoken.length === 1")
-    # The page gives up on the stalled voice, reports the snippet, and the call goes on.
-    page.wait_for_function("() => window.__spoken.length === 2", timeout=15_000)
-    assert _types(stub_url)[:2] == ["speech_start", "spoken"]
-    assert page.evaluate("() => window.__cancels") >= 1
-
-
-def test_starting_a_call_unlocks_speech_inside_the_tap(page: Page, stub_url: str) -> None:
-    # iOS Safari plays speech only after the page speaks inside a tap.
+def test_the_audio_context_is_made_inside_the_tap(page: Page, stub_url: str) -> None:
+    # iOS plays audio only from a context started in a tap.
     # A real call on 2026-12-01 was silent on an iPhone.
     _open(page, stub_url)
     page.locator("#voice-toggle").click()
-    page.wait_for_function("() => window.__unlocks.length > 0")
-    assert page.evaluate("() => window.__unlocks") == [True]
+    page.wait_for_function("() => window.__contexts.length > 0")
+    assert page.evaluate("() => window.__contexts") == [True]
 
 
 def test_leaving_the_chat_ends_the_call(page: Page, stub_url: str) -> None:
@@ -313,20 +298,3 @@ def test_voice_button_is_hidden_without_audio_worklets(page: Page, stub_url: str
     page.goto(f"{stub_url}/")
     expect(page.locator("#session-list li").first).to_be_visible()
     expect(page.locator("#voice-toggle")).to_be_hidden()
-
-
-def test_markdown_is_not_read_aloud(page: Page, stub_url: str) -> None:
-    page.goto(f"{stub_url}/")
-    result = page.evaluate(
-        """async () => {
-            const voice = await import("./voice.js");
-            return voice.speakable(
-                "**Pi** is about 3.14. See [the docs](https://example.com/a.b).\\n\\n" +
-                "```js\\nlet x = 1.5;\\n```\\n- First point!"
-            );
-        }"""
-    )
-    assert result.startswith("Pi is about 3.14. See the docs.")
-    assert result.endswith("First point!")
-    assert not set("*`[]#") & set(result)
-    assert "let x" not in result

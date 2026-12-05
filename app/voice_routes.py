@@ -185,18 +185,30 @@ async def _start_call(
 
 @api.websocket("/voice/{call_id}/audio")
 async def _audio(websocket: WebSocket, call_id: str) -> None:
-    """The microphone: binary messages of 16 kHz mono 16-bit PCM."""
+    """In: the microphone, 16 kHz mono 16-bit PCM. Out: Roylance's speech."""
     calls: dict[str, Call] = websocket.app.state.voice_calls
     call = calls.get(call_id)
     if call is None:
         await websocket.close(code=4404, reason="call not found")
         return
     await websocket.accept()
+
+    async def send() -> None:
+        while True:
+            message = await call.audio_out.get()
+            if isinstance(message, str):
+                await websocket.send_text(message)
+            else:
+                await websocket.send_bytes(message)
+
+    sender = asyncio.create_task(send())
     try:
         while True:
             call.hearing.feed(await websocket.receive_bytes())
     except WebSocketDisconnect:
         pass
+    finally:
+        sender.cancel()
     if calls.get(call_id) is call:
         call.end("Voice call ended: the microphone's audio stream closed.")
 

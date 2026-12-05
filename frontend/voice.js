@@ -1,8 +1,9 @@
 // Live voice call. See specs/voice/spec.md.
 // The server runs the call: a fast voice agent (Roylance) with text agents behind it.
 // This page is its ears and mouth. Speech in: the microphone, streamed to the server, which
-// hears the user (specs/voice/speech-recognition.md). Speech out: speechSynthesis.
-// What to say, and what the server heard, arrive on a stream.
+// hears the user (specs/voice/speech-recognition.md). Speech out: audio made on the server,
+// played as it arrives on the same socket (specs/voice/speech-output.md).
+// What the server heard, and the chat's turn, arrive on the call's event stream.
 
 import { showUsage } from "./ally.js";
 import { isCheckinOpen } from "./checkins.js";
@@ -15,16 +16,12 @@ import { addNotice, addUserBubble, endTurn, showPending } from "./transcript.js"
 const canCall =
   typeof window !== "undefined" &&
   Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) &&
-  "AudioWorkletNode" in window &&
-  "speechSynthesis" in window;
+  "AudioWorkletNode" in window;
 
 // Without headphones, the microphone is muted while Roylance speaks, and this long after.
 const LISTEN_DELAY_MS = 250;
-// A voice that never reports the end of its speech is stopped after this long.
-const SPEECH_BASE_MS = 4000;
-const SPEECH_MS_PER_CHAR = 120;
-// Default voices talk at about 150 words a minute. People talk at 170 to 210.
-const SPEECH_RATE = 1.3;
+// The first audio of a snippet starts this far ahead, so the next chunk is in time.
+const PLAY_LEAD_S = 0.05;
 // Space takes the floor. If the server hears no speech in this long, Roylance may go on.
 const FLOOR_WAIT_MS = 5000;
 const LOG_LIMIT = 300;
@@ -32,18 +29,6 @@ const DUPLEX_KEY = "mop-voice-duplex";
 // A check-in that opens during a call ends the call if it is not answered in time.
 const CHECKIN_ANSWER_MS = 120_000;
 const AUDIO_CLOSED = "Voice call ended: the microphone's audio stream closed.";
-
-// Markdown is for the eye. Speech gets the words only.
-export function speakable(markdown) {
-  return markdown
-    .replace(/```[\s\S]*?(```|$)/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
-    .replace(/[*_~|]/g, "")
-    .replace(/[ \t]+/g, " ")
-    .trim();
-}
 
 function stored(key) {
   try {
@@ -148,7 +133,8 @@ export function watchVoice() {
 
   // The call that is on: { id, sessionId, abort, mic }. `id` arrives on the stream.
   let call = null;
-  // The snippet being spoken: { snippet, text, chars, utterance }.
+  // The snippet being played: { snippet, text, rate, context, sources, ended, startAt,
+  // next, samples, done }. Its audio arrives in pieces; `done` when the last has come.
   let speaking = null;
   // speech_start was sent and the utterance has not been.
   let userSpeaking = false;
@@ -158,7 +144,6 @@ export function watchVoice() {
   // The chat turn whose events were drawn last.
   let drawnTurn = null;
   let checkinTimer = null;
-  let speechTimer = null;
   let starting = false;
   // Input is posted one request at a time, so it arrives in order.
   let sending = Promise.resolve();
@@ -190,44 +175,90 @@ export function watchVoice() {
 
   // --- Speech out ---
 
-  // Stop the speech. Returns the part the user heard, or null when the voice does not tell.
+  // Stop the speech. Returns the part of the text the user heard, by the playback time.
   function cutSpeech() {
     if (!speaking) return null;
     const cut = speaking;
     speaking = null;
-    clearTimeout(speechTimer);
-    speechSynthesis.cancel();
-    return cut.chars === null ? null : cut.text.slice(0, cut.chars).trim();
+    for (const source of cut.sources) {
+      source.onended = null;
+      source.stop();
+    }
+    if (cut.startAt === null || !cut.samples) return "";
+    const played = cut.context.currentTime - cut.startAt;
+    const share = Math.min(Math.max(played / (cut.samples / cut.rate), 0), 1);
+    const heard = cut.text.slice(0, Math.round(cut.text.length * share));
+    // Whole words only.
+    return share >= 1 ? cut.text : heard.slice(0, Math.max(heard.lastIndexOf(" "), 0)).trim();
   }
 
-  function say({ snippet, text }) {
+  // The server announces a snippet. Its audio follows on the socket.
+  function say(mine, { snippet, text, rate, error }) {
     // The user started to talk as this was sent. The server drops it too.
     if (userSpeaking) return;
-    const utterance = new SpeechSynthesisUtterance(speakable(text));
-    utterance.rate = SPEECH_RATE;
-    // Chrome drops the events of an utterance that is garbage collected. Hold it.
-    const mine = { snippet, text: utterance.text, chars: null, utterance };
-    speaking = mine;
-    utterance.onboundary = (e) => {
-      mine.chars = e.charIndex;
+    cutSpeech();
+    if (!rate) {
+      // The speech failed. The words are shown instead, and the server does not wait.
+      panel.trace({
+        t: (performance.now() - mine.began) / 1000,
+        actor: "Speech",
+        kind: "error",
+        text: `${snippet}: ${error}`,
+      });
+      panel.caption("roylance", text);
+      return;
+    }
+    const context = mine.mic.context;
+    if (context.state === "suspended") context.resume();
+    speaking = {
+      snippet,
+      text,
+      rate,
+      context,
+      sources: [],
+      ended: 0,
+      startAt: null,
+      next: 0,
+      samples: 0,
+      done: false,
     };
-    const ended = () => {
-      if (speaking !== mine) return;
-      speaking = null;
-      clearTimeout(speechTimer);
-      post({ type: "spoken", snippet });
-      mutedUntil = Date.now() + LISTEN_DELAY_MS;
-      render();
+    panel.caption("roylance", text);
+    render();
+  }
+
+  // A piece of the current snippet's audio, or its end (no samples).
+  function play(snippet, pcm) {
+    const s = speaking;
+    if (!s || s.snippet !== snippet) return;
+    if (pcm.byteLength === 0) {
+      s.done = true;
+      finishIfPlayed(s);
+      return;
+    }
+    const ints = new Int16Array(pcm);
+    const buffer = s.context.createBuffer(1, ints.length, s.rate);
+    const floats = buffer.getChannelData(0);
+    for (let i = 0; i < ints.length; i++) floats[i] = ints[i] / 32768;
+    const source = s.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(s.context.destination);
+    const at = Math.max(s.context.currentTime + (s.startAt === null ? PLAY_LEAD_S : 0), s.next);
+    if (s.startAt === null) s.startAt = at;
+    source.start(at);
+    s.next = at + buffer.duration;
+    s.samples += ints.length;
+    s.sources.push(source);
+    source.onended = () => {
+      s.ended += 1;
+      finishIfPlayed(s);
     };
-    utterance.onend = utterance.onerror = ended;
-    panel.caption("roylance", utterance.text);
-    speechSynthesis.speak(utterance);
-    // Some voices stall and never report the end. The call must not hang on them.
-    speechTimer = setTimeout(() => {
-      if (speaking !== mine) return;
-      speechSynthesis.cancel();
-      ended();
-    }, SPEECH_BASE_MS + utterance.text.length * SPEECH_MS_PER_CHAR);
+  }
+
+  function finishIfPlayed(s) {
+    if (speaking !== s || !s.done || s.ended < s.sources.length) return;
+    speaking = null;
+    post({ type: "spoken", snippet: s.snippet });
+    mutedUntil = Date.now() + LISTEN_DELAY_MS;
     render();
   }
 
@@ -286,6 +317,18 @@ export function watchVoice() {
     socket.onclose = () => {
       if (call === mine) hangUp(AUDIO_CLOSED, { error: true });
     };
+    socket.onmessage = (e) => {
+      if (call !== mine) return;
+      if (typeof e.data === "string") {
+        const message = JSON.parse(e.data);
+        if (message.type === "say") say(mine, message);
+        return;
+      }
+      // A snippet id's length, the id, then 16-bit PCM.
+      const bytes = new Uint8Array(e.data);
+      const snippet = new TextDecoder().decode(bytes.subarray(1, 1 + bytes[0]));
+      play(snippet, e.data.slice(1 + bytes[0]));
+    };
     mic.node.port.onmessage = (e) => {
       if (socket.readyState !== WebSocket.OPEN) return;
       // Without headphones the microphone would hear Roylance.
@@ -316,8 +359,6 @@ export function watchVoice() {
       clearTimeout(floorTimer);
       userSpeaking = false;
       panel.caption("user", data.lost ? "(your words were lost)" : data.text || "…");
-    } else if (type === "say") {
-      say(data);
     } else if (type === "trace") {
       panel.trace(data);
     } else if (type === "latency") {
@@ -367,7 +408,13 @@ export function watchVoice() {
       starting = false;
     }
     const sessionId = state.activeSessionId;
-    const mine = { id: null, sessionId, abort: new AbortController(), mic };
+    const mine = {
+      id: null,
+      sessionId,
+      abort: new AbortController(),
+      mic,
+      began: performance.now(),
+    };
     call = mine;
     panel.show();
     render();
@@ -410,8 +457,8 @@ export function watchVoice() {
     // The stream is closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());
     clearTimeout(floorTimer);
-    closeMic(ended.mic);
     cutSpeech();
+    closeMic(ended.mic);
     userSpeaking = false;
     panel.hide();
     if (state.activeSessionId === ended.sessionId) endTurn();
@@ -422,8 +469,6 @@ export function watchVoice() {
 
   button.addEventListener("click", () => {
     if (call) return hangUp("The user pressed the end call button.");
-    // iOS Safari speaks only after the page has spoken inside a tap. Speech arrives later.
-    speechSynthesis.speak(new SpeechSynthesisUtterance(""));
     start();
   });
   document.getElementById("voice-interrupt").addEventListener("click", takeFloorByKey);

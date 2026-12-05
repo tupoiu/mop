@@ -52,6 +52,13 @@ class Settings:
     voice_end_silence: float = 1.0
     # The most saved utterance audio, in MB. The oldest goes first. 0 saves none.
     voice_audio_max_mb: int = 500
+    # Speech output: an OpenAI-compatible speech endpoint, pinned to one provider.
+    voice_tts_url: str = "https://openrouter.ai/api/v1/audio/speech"
+    voice_tts_model: str = "hexgrad/kokoro-82m"
+    voice_tts_voice: str = "bf_emma"
+    voice_tts_provider: str = "together"
+    voice_tts_speed: float = 0.93
+    voice_tts_api_key: str = field(default="", repr=False)
 
 
 def _env(name: str) -> str:
@@ -128,6 +135,16 @@ def load_settings() -> Settings:
         voice_stt_api_key=_env("VOICE_STT_API_KEY") or openrouter_api_key,
         voice_end_silence=float(_env_or_default("VOICE_END_SILENCE", "1.0")),
         voice_audio_max_mb=int(_env_or_default("VOICE_AUDIO_MAX_MB", "500")),
+        voice_tts_url=_env_or_default(
+            "VOICE_TTS_URL",
+            f"{_env_or_default('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1')}"
+            "/audio/speech",
+        ),
+        voice_tts_model=_env_or_default("VOICE_TTS_MODEL", "hexgrad/kokoro-82m"),
+        voice_tts_voice=_env_or_default("VOICE_TTS_VOICE", "bf_emma"),
+        voice_tts_provider=_env_or_default("VOICE_TTS_PROVIDER", "together"),
+        voice_tts_speed=float(_env_or_default("VOICE_TTS_SPEED", "0.93")),
+        voice_tts_api_key=_env("VOICE_TTS_API_KEY") or openrouter_api_key,
         voice_reporter_model=_env_or_default(
             "VOICE_REPORTER_MODEL", _DEFAULT_SUMMARY_MODELS[backend]
         ),
