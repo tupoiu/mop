@@ -1,7 +1,8 @@
 // Live voice call. See specs/voice/spec.md.
 // The server runs the call: a fast voice agent (Roylance) with text agents behind it.
-// This page is its ears and mouth. Speech in: the browser's SpeechRecognition.
-// Speech out: speechSynthesis. What is heard is posted. What to say arrives on a stream.
+// This page is its ears and mouth. Speech in: the microphone, streamed to the server, which
+// hears the user (specs/voice/speech-recognition.md). Speech out: speechSynthesis.
+// What to say, and what the server heard, arrive on a stream.
 
 import { showUsage } from "./ally.js";
 import { isCheckinOpen } from "./checkins.js";
@@ -11,28 +12,26 @@ import { state } from "./state.js";
 import { handleTurnEvent, sseEvents } from "./stream.js";
 import { addNotice, addUserBubble, endTurn, showPending } from "./transcript.js";
 
-const Recognition =
-  typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+const canCall =
+  typeof window !== "undefined" &&
+  Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) &&
+  "AudioWorkletNode" in window &&
+  "speechSynthesis" in window;
 
-// After speech ends, the next snippet may be on its way. Wait this long to open the microphone.
+// Without headphones, the microphone is muted while Roylance speaks, and this long after.
 const LISTEN_DELAY_MS = 250;
 // A voice that never reports the end of its speech is stopped after this long.
 const SPEECH_BASE_MS = 4000;
 const SPEECH_MS_PER_CHAR = 120;
 // Default voices talk at about 150 words a minute. People talk at 170 to 210.
 const SPEECH_RATE = 1.3;
-// While the page still hears words, it says so this often. The server times out silent speech.
-const HEARING_REPEAT_MS = 10000;
+// Space takes the floor. If the server hears no speech in this long, Roylance may go on.
+const FLOOR_WAIT_MS = 5000;
 const LOG_LIMIT = 300;
 const DUPLEX_KEY = "mop-voice-duplex";
 // A check-in that opens during a call ends the call if it is not answered in time.
 const CHECKIN_ANSWER_MS = 120_000;
-// Chrome's recogniser sends audio to Google. A failed request is retried after this long.
-// A lost microphone ("audio-capture") is retried the same way.
-const RETRY_MS = 1000;
-// This many failures in a row, with no words between, end the call.
-const FAILURES_MAX = 3;
-const RETRIED_ERRORS = new Set(["network", "audio-capture"]);
+const AUDIO_CLOSED = "Voice call ended: the microphone's audio stream closed.";
 
 // Markdown is for the eye. Speech gets the words only.
 export function speakable(markdown) {
@@ -137,7 +136,7 @@ function createPanel() {
 export function watchVoice() {
   const button = document.getElementById("voice-toggle");
   if (!button) return;
-  if (!Recognition || !("speechSynthesis" in window)) {
+  if (!canCall) {
     button.hidden = true;
     return;
   }
@@ -147,20 +146,19 @@ export function watchVoice() {
   duplex.addEventListener("change", () => store(DUPLEX_KEY, duplex.checked ? "on" : "off"));
   const panel = createPanel();
 
-  // The call that is on: { id, sessionId, abort }. `id` arrives on the stream.
+  // The call that is on: { id, sessionId, abort, mic }. `id` arrives on the stream.
   let call = null;
-  let recognition = null;
   // The snippet being spoken: { snippet, text, chars, utterance }.
   let speaking = null;
   // speech_start was sent and the utterance has not been.
   let userSpeaking = false;
-  let listenTimer = null;
+  // Microphone frames are not sent before this time (headphones off, Roylance just spoke).
+  let mutedUntil = 0;
+  let floorTimer = null;
   // The chat turn whose events were drawn last.
   let drawnTurn = null;
-  let failures = 0;
   let checkinTimer = null;
   let speechTimer = null;
-  let floorTakenAt = 0;
   let starting = false;
   // Input is posted one request at a time, so it arrives in order.
   let sending = Promise.resolve();
@@ -205,9 +203,6 @@ export function watchVoice() {
   function say({ snippet, text }) {
     // The user started to talk as this was sent. The server drops it too.
     if (userSpeaking) return;
-    clearTimeout(listenTimer);
-    // Without headphones the microphone would hear the speech.
-    if (!duplex.checked) stopListening();
     const utterance = new SpeechSynthesisUtterance(speakable(text));
     utterance.rate = SPEECH_RATE;
     // Chrome drops the events of an utterance that is garbage collected. Hold it.
@@ -221,8 +216,8 @@ export function watchVoice() {
       speaking = null;
       clearTimeout(speechTimer);
       post({ type: "spoken", snippet });
+      mutedUntil = Date.now() + LISTEN_DELAY_MS;
       render();
-      listenTimer = setTimeout(listen, LISTEN_DELAY_MS);
     };
     utterance.onend = utterance.onerror = ended;
     panel.caption("roylance", utterance.text);
@@ -236,68 +231,77 @@ export function watchVoice() {
     render();
   }
 
-  // The user wants the floor: by key or button, or by talking with headphones on.
+  // The user wants the floor: by key or button, or the server heard them start to speak.
   function takeFloor() {
     userSpeaking = true;
-    floorTakenAt = Date.now();
+    clearTimeout(floorTimer);
     post({ type: "speech_start", text: cutSpeech() });
     render();
   }
 
-  // --- Speech in ---
-
-  function stopListening() {
-    if (!recognition) return;
-    const stopped = recognition;
-    recognition = null;
-    stopped.abort();
+  // Space or the button. If no speech follows, Roylance may carry on.
+  function takeFloorByKey() {
+    if (!speaking) return;
+    takeFloor();
+    floorTimer = setTimeout(() => {
+      if (!userSpeaking) return;
+      userSpeaking = false;
+      post({ type: "speech_abandoned" });
+      render();
+    }, FLOOR_WAIT_MS);
   }
 
-  function listen() {
-    if (!call || !call.id || recognition) return;
-    if (speaking && !duplex.checked) return;
-    const mine = new Recognition();
-    mine.lang = navigator.language || "en-GB";
-    mine.interimResults = true;
-    mine.continuous = false;
-    let heard = "";
-    let failed = false;
-    mine.onresult = (e) => {
-      failures = 0;
-      heard = Array.from(e.results, (r) => r[0].transcript).join(" ");
-      // Words, not noise: only now is Roylance cut off.
-      if (!userSpeaking) takeFloor();
-      else if (Date.now() - floorTakenAt > HEARING_REPEAT_MS) {
-        floorTakenAt = Date.now();
-        post({ type: "speech_start", text: null });
-      }
-      panel.caption("user", heard);
+  // --- Speech in ---
+
+  // Open the microphone and the audio context. Call inside the tap: iOS needs that.
+  function openMic() {
+    const context = new AudioContext();
+    context.resume();
+    const mic = { context, stream: null, socket: null, node: null };
+    mic.ready = navigator.mediaDevices
+      .getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
+      .then(async (stream) => {
+        mic.stream = stream;
+        await context.audioWorklet.addModule("/voice-capture.js");
+        const node = new AudioWorkletNode(context, "voice-capture");
+        // A node with no path to the output may not be run. Its output is silent.
+        const sink = context.createGain();
+        sink.gain.value = 0;
+        context.createMediaStreamSource(stream).connect(node).connect(sink);
+        sink.connect(context.destination);
+        mic.node = node;
+      });
+    return mic;
+  }
+
+  // Stream the microphone to the call, once the call has an id.
+  function streamMic(mine) {
+    const mic = mine.mic;
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const socket = new WebSocket(`${scheme}://${location.host}/api/voice/${mine.id}/audio`);
+    socket.binaryType = "arraybuffer";
+    mic.socket = socket;
+    socket.onclose = () => {
+      if (call === mine) hangUp(AUDIO_CLOSED, { error: true });
     };
-    mine.onerror = (e) => {
-      // "no-speech" and "aborted" are normal pauses. Network and microphone errors are retried.
-      if (e.error === "no-speech" || e.error === "aborted") return;
-      if (RETRIED_ERRORS.has(e.error) && ++failures < FAILURES_MAX) {
-        failed = true;
-        return;
-      }
-      hangUp(`Voice call ended: speech recognition failed (${e.error}).`, { error: true });
+    mic.node.port.onmessage = (e) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      // Without headphones the microphone would hear Roylance.
+      if (!duplex.checked && (speaking || Date.now() < mutedUntil)) return;
+      socket.send(e.data);
     };
-    mine.onend = () => {
-      const current = recognition === mine;
-      if (current) recognition = null;
-      if (!call) return;
-      if (userSpeaking && (current || heard.trim())) {
-        userSpeaking = false;
-        if (heard.trim()) post({ type: "utterance", text: heard.trim() });
-        else post({ type: "speech_abandoned" });
-        render();
-      }
-      if (current && failed) listenTimer = setTimeout(listen, RETRY_MS);
-      else if (current) listen();
-    };
-    recognition = mine;
-    mine.start();
-    render();
+  }
+
+  function closeMic(mic) {
+    if (!mic) return;
+    if (mic.socket) {
+      mic.socket.onclose = null;
+      mic.socket.close();
+    }
+    if (mic.stream) for (const track of mic.stream.getTracks()) track.stop();
+    mic.context.close().catch(() => {});
   }
 
   // --- The call ---
@@ -305,7 +309,13 @@ export function watchVoice() {
   function handle(type, data, sessionId) {
     if (type === "call") {
       call.id = data.call_id;
-      listen();
+      streamMic(call);
+    } else if (type === "hearing") {
+      if (!userSpeaking) takeFloor();
+    } else if (type === "heard") {
+      clearTimeout(floorTimer);
+      userSpeaking = false;
+      panel.caption("user", data.lost ? "(your words were lost)" : data.text || "…");
     } else if (type === "say") {
       say(data);
     } else if (type === "trace") {
@@ -347,6 +357,8 @@ export function watchVoice() {
   async function start() {
     // An open check-in holds the chat until it is acknowledged.
     if (isCheckinOpen() || starting) return;
+    // The microphone and audio open inside the tap. iOS allows them only there.
+    const mic = openMic();
     starting = true;
     try {
       if (!state.activeSessionId) await createSession();
@@ -355,12 +367,13 @@ export function watchVoice() {
       starting = false;
     }
     const sessionId = state.activeSessionId;
-    const mine = { id: null, sessionId, abort: new AbortController() };
+    const mine = { id: null, sessionId, abort: new AbortController(), mic };
     call = mine;
     panel.show();
     render();
     let reason = "The call's stream ended.";
     try {
+      await mic.ready;
       const resp = await fetch(`/api/sessions/${sessionId}/voice`, {
         method: "POST",
         credentials: "include",
@@ -375,12 +388,16 @@ export function watchVoice() {
         if (type === "ended") break;
       }
     } catch (err) {
-      if (err.name !== "AbortError") {
+      if (err.name === "NotAllowedError") {
+        reason = "Voice call ended: the microphone is not allowed.";
+        addNotice(reason, { error: true });
+      } else if (err.name !== "AbortError") {
         reason = `Voice call error: ${err.message}`;
         addNotice(reason, { error: true });
       }
     } finally {
       if (call === mine) hangUp(reason);
+      else closeMic(mic);
     }
   }
 
@@ -392,9 +409,8 @@ export function watchVoice() {
     post({ type: "hangup", text: reason }, ended);
     // The stream is closed after the hang-up is sent.
     sending.then(() => ended.abort.abort());
-    clearTimeout(listenTimer);
-    failures = 0;
-    stopListening();
+    clearTimeout(floorTimer);
+    closeMic(ended.mic);
     cutSpeech();
     userSpeaking = false;
     panel.hide();
@@ -410,11 +426,7 @@ export function watchVoice() {
     speechSynthesis.speak(new SpeechSynthesisUtterance(""));
     start();
   });
-  document.getElementById("voice-interrupt").addEventListener("click", () => {
-    if (!speaking) return;
-    takeFloor();
-    listen();
-  });
+  document.getElementById("voice-interrupt").addEventListener("click", takeFloorByKey);
   document.addEventListener("keydown", (e) => {
     if (!call) return;
     if (e.key === "Escape") hangUp("The user pressed Escape.");
@@ -424,9 +436,7 @@ export function watchVoice() {
     if (e.key === " " && !typing) {
       // Space belongs to the call. It must not press a focused button and hang up.
       e.preventDefault();
-      if (!speaking) return;
-      takeFloor();
-      listen();
+      takeFloorByKey();
     }
   });
   document.addEventListener("mop:checkin-open", () => {

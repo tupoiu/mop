@@ -73,7 +73,7 @@ asserts each rule on a scripted call that runs on a virtual clock.
 - **Barge-in.** The user's speech cancels the current snippet, the queued snippets and
   the reply being planned. Speech with no words (noise) lets Roylance carry on.
 - **Lost speech.** Speech that gives no words and no end in 30 s is treated as noise.
-  The page repeats its `speech_start` every 10 s while it still hears words.
+  The server repeats its speech start every 10 s while it still hears speech.
 - **Failures.** A failed model call ends that agent's task. The call goes on. The
   error is in the call log and the server log.
 
@@ -121,16 +121,20 @@ It is logged (`voice first word`) and shown in the panel.
 
 - `POST /api/sessions/{id}/voice` starts the call and returns its event stream.
   A second call on the same chat ends the first.
-- `POST /api/voice/{call_id}/input` takes what the page heard or said:
-  `speech_start` (with the text heard of a cut snippet), `utterance`, `speech_abandoned`,
+- `WS /api/voice/{call_id}/audio` takes the microphone (`speech-recognition.md`).
+  When it closes, the call ends.
+- `POST /api/voice/{call_id}/input` takes what the page did or said:
+  `speech_start` (with the text heard of a cut snippet), `speech_abandoned`,
   `spoken` (a snippet ended), `hangup` (with why the page ended the call, for the logs).
-- Stream events: `call`, `say`, `trace`, `latency`, `ended`, and the chat turn's events:
+  `utterance` is still accepted. Only tests send it.
+- Stream events: `call`, `say`, `hearing` (the server heard speech start), `heard`
+  (the transcript, or `lost`), `trace`, `latency`, `ended`, and the chat turn's events:
   `user_message`, then the same events a typed message streams.
 
 ## Privacy
 
-Chrome's `SpeechRecognition` sends the audio to Google for recognition. Speech output
-(`speechSynthesis`) is local.
+Each utterance's audio goes to the transcription provider (`VOICE_STT_URL`) and is
+saved under `voice-logs/{call}/`. Speech output (`speechSynthesis`) is local.
 
 ## Code
 
@@ -142,7 +146,6 @@ Chrome's `SpeechRecognition` sends the audio to Google for recognition. Speech o
 
 ## Not built
 
-- Server-side speech recognition: `speech-recognition.md`.
 - Server-side speech output: `speech-output.md`.
 - The chat is not marked busy during Chat's turn. A typed message then gets "still answering".
 - Chat's progress during a long turn. Roylance hears nothing from Chat until the reply ends.

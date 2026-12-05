@@ -2,7 +2,7 @@
 
 Read the intent (`roadmap/INTENT-interactive-voice-call.md`) before editing this spec.
 
-Status: not built. This replaces Chrome's `SpeechRecognition` in live voice calls
+Status: built (2026-12-05). This replaces Chrome's `SpeechRecognition` in live voice calls
 (`specs/voice/spec.md`). It follows MindRoom's `cascaded` mode: a voice-activity detector
 on the server, then one transcription request for each utterance.
 
@@ -80,6 +80,8 @@ transcription time.
   clips are deleted until it is under. The call logs are kept. `0` saves no audio.
   Speech is about 32 KB a second, so 500 MB is about 4 hours of speech.
 - **One path.** Chrome's recogniser is removed.
+- **Space.** Space or the interrupt button cuts Roylance off. If the server hears no
+  speech within 5 s, the page posts `speech_abandoned` and Roylance may carry on.
 
 Code: `app/voice/listen.py` (VAD and segmenter), `app/voice/transcribe.py`, the socket in
 `app/voice_routes.py`, `frontend/voice.js` and a worklet in `frontend/voice-capture.js`.

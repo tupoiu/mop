@@ -10,6 +10,7 @@ Spins up a minimal FastAPI stub backend in a background thread that:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import socket
 import threading
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -232,6 +233,9 @@ def _build_stub_app() -> FastAPI:
     voice_queues: dict[str, asyncio.Queue[dict[str, object]]] = {}
     # What the page posted, for each call. A late hang-up of an older call stays with it.
     voice_inputs: dict[str, list[dict[str, object]]] = {}
+    # Microphone bytes the page streamed, and the open audio socket, for each call.
+    voice_audio: dict[str, int] = {}
+    voice_sockets: dict[str, WebSocket] = {}
 
     @app.post("/api/sessions/{session_id}/voice")
     async def start_voice(session_id: str) -> StreamingResponse:
@@ -252,7 +256,12 @@ def _build_stub_app() -> FastAPI:
                 if body["type"] == "hangup":
                     yield _voice_frame("ended", {"reason": "The call was hung up."})
                     return
-                if body["type"] == "utterance":
+                if body["type"] == "_hear":
+                    # The server's VAD heard speech start, then the transcript came back.
+                    yield _voice_frame("hearing", {})
+                    await asyncio.sleep(0.05)
+                    yield _voice_frame("heard", {"text": body["text"], "lost": False})
+                if body["type"] in ("utterance", "_hear"):
                     yield trace("TA1(F)", "spawn", "Fresh agent.", state="working")
                     yield trace("Chat", "spawn", "Fresh agent.", state="working")
                     yield _voice_frame("say", {"snippet": "S1", "text": "Let me look."})
@@ -281,6 +290,28 @@ def _build_stub_app() -> FastAPI:
         voice_inputs[call_id].append(body.model_dump())
         await voice_queues[call_id].put(body.model_dump())
 
+    @app.websocket("/api/voice/{call_id}/audio")
+    async def voice_audio_socket(websocket: WebSocket, call_id: str) -> None:
+        await websocket.accept()
+        voice_sockets[call_id] = websocket
+        voice_audio[call_id] = 0
+        with contextlib.suppress(WebSocketDisconnect):
+            while True:
+                voice_audio[call_id] += len(await websocket.receive_bytes())
+
+    @app.post("/api/test/voice-hear")
+    async def voice_hear(body: _VoiceInput) -> None:
+        """Act as if the server heard the user say `text`."""
+        await list(voice_queues.values())[-1].put({"type": "_hear", "text": body.text})
+
+    @app.get("/api/test/voice-audio")
+    async def get_voice_audio() -> int:
+        return list(voice_audio.values())[-1] if voice_audio else 0
+
+    @app.post("/api/test/voice-drop-audio")
+    async def drop_voice_audio() -> None:
+        await list(voice_sockets.values())[-1].close()
+
     @app.get("/api/test/voice-inputs")
     async def get_voice_inputs() -> list[dict[str, object]]:
         return list(voice_inputs.values())[-1] if voice_inputs else []
@@ -293,6 +324,16 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
+
+
+@pytest.fixture(scope="session")
+def browser_type_launch_args(browser_type_launch_args: dict[str, object]) -> dict[str, object]:
+    """Chromium's fake microphone: a test tone, with no permission prompt."""
+    args = [*browser_type_launch_args.get("args", []), *_FAKE_MIC]  # type: ignore[misc]
+    return {**browser_type_launch_args, "args": args}
+
+
+_FAKE_MIC = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
 
 
 @pytest.fixture(scope="session")
