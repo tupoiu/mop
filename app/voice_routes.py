@@ -209,8 +209,10 @@ async def _audio(websocket: WebSocket, call_id: str) -> None:
         pass
     finally:
         sender.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await sender
+        # `wait` lets a cancel of this handler through, and does not raise the sender's error.
+        await asyncio.wait({sender})
+        if not sender.cancelled() and (error := sender.exception()):
+            logger.warning("voice call %s: sending audio failed: %s", call_id, error)
     if calls.get(call_id) is call:
         call.end("Voice call ended: the microphone's audio stream closed.")
 

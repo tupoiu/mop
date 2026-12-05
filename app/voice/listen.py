@@ -7,6 +7,7 @@ the end of an utterance.
 
 import io
 import logging
+import threading
 import wave
 from collections import deque
 from dataclasses import dataclass
@@ -122,10 +123,15 @@ def wav_bytes(pcm: bytes) -> bytes:
     return out.getvalue()
 
 
+# Every call's clips share one folder and one cap. Saves run in threads, one at a time.
+_CLIPS_LOCK = threading.Lock()
+
+
 class ClipStore:
     """Each utterance's audio, as `{log_dir}/{call}/{n}.wav`. Over the cap, the oldest go.
 
     `save` reads every clip's size, so callers run it in a thread, off the event loop.
+    `number` is taken on the loop, so clips are numbered in the order they were spoken.
     """
 
     def __init__(self, log_dir: Path, call_id: str, max_bytes: int) -> None:
@@ -134,19 +140,26 @@ class ClipStore:
         self._max = max_bytes
         self._count = 0
 
-    def save(self, wav: bytes) -> Path | None:
+    def number(self) -> int:
+        self._count += 1
+        return self._count
+
+    def save(self, wav: bytes, number: int | None = None) -> Path | None:
         if self._max <= 0:
             return None
-        self._count += 1
-        path = self._dir / f"{self._count}.wav"
-        try:
-            self._dir.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(wav)
-            self._enforce_cap()
-        except OSError as error:
-            logger.warning("voice clip %s cannot be saved: %s", path, error)
-            return None
-        return path
+        path = self._dir / f"{number or self.number()}.wav"
+        with _CLIPS_LOCK:
+            try:
+                self._dir.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(wav)
+            except OSError as error:
+                logger.warning("voice clip %s cannot be saved: %s", path, error)
+                return None
+            try:
+                self._enforce_cap()
+            except OSError as error:
+                logger.warning("voice clip cap cannot be enforced: %s", error)
+        return path if path.exists() else None
 
     def _enforce_cap(self) -> None:
         clips = sorted(self._root.glob("*/*.wav"), key=lambda p: p.stat().st_mtime_ns)

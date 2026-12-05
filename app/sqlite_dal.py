@@ -1,7 +1,6 @@
 """All SQLite storage: every table, its schema and its queries."""
 
 import asyncio
-import contextlib
 import json
 import logging
 import uuid
@@ -149,15 +148,26 @@ async def _open(path: Path) -> aiosqlite.Connection:
     return await aiosqlite.connect(path)
 
 
+# Closes of connections whose caller was cancelled while they opened. Held until done.
+_closing: set[asyncio.Task[None]] = set()
+
+
+def _close_when_open(opening: "asyncio.Future[aiosqlite.Connection]") -> None:
+    if opening.cancelled() or opening.exception() is not None:
+        return
+    task = asyncio.ensure_future(opening.result().close())
+    _closing.add(task)
+    task.add_done_callback(_closing.discard)
+
+
 @asynccontextmanager
 async def _connect(path: Path) -> AsyncIterator[aiosqlite.Connection]:
     opening = asyncio.ensure_future(_open(path))
     try:
         conn = await asyncio.shield(opening)
     except asyncio.CancelledError:
-        # aiosqlite opens the connection in its thread even after a cancel. Close it.
-        with contextlib.suppress(Exception):
-            await (await opening).close()
+        # aiosqlite opens the connection in its thread even after a cancel. Close it then.
+        opening.add_done_callback(_close_when_open)
         raise
     try:
         await conn.execute("PRAGMA foreign_keys=ON")

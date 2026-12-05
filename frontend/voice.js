@@ -290,13 +290,18 @@ export function watchVoice() {
   function openMic() {
     const context = new AudioContext();
     context.resume();
-    const mic = { context, stream: null, socket: null, node: null };
+    const mic = { context, stream: null, socket: null, node: null, closed: false };
     mic.ready = navigator.mediaDevices
       .getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
       .then(async (stream) => {
         mic.stream = stream;
+        // The call ended while the permission prompt was open.
+        if (mic.closed) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
         await context.audioWorklet.addModule("/voice-capture.js");
         const node = new AudioWorkletNode(context, "voice-capture");
         // A node with no path to the output may not be run. Its output is silent.
@@ -343,6 +348,7 @@ export function watchVoice() {
   // so a hang-up posted before it reaches the server first.
   function closeMic(mic, after = Promise.resolve()) {
     if (!mic) return;
+    mic.closed = true;
     if (mic.stream) for (const track of mic.stream.getTracks()) track.stop();
     mic.context.close().catch(() => {});
     const socket = mic.socket;

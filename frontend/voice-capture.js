@@ -12,9 +12,11 @@ class VoiceCapture extends AudioWorkletProcessor {
     // Input samples until the next output sample is due.
     this.left = this.step;
     // Each output sample is the mean of the input samples since the last one. The mean is
-    // a low-pass filter, so sound above 8 kHz does not fold down into speech.
+    // a rough low-pass filter: sound above 8 kHz folds into speech much less.
+    // Below 16 kHz an input sample gives more than one output, the last mean repeated.
     this.sum = 0;
     this.count = 0;
+    this.last = 0;
     this.out = new Int16Array(FRAME);
     this.n = 0;
   }
@@ -26,19 +28,24 @@ class VoiceCapture extends AudioWorkletProcessor {
       this.sum += input[i];
       this.count += 1;
       this.left -= 1;
-      if (this.left > 0) continue;
-      this.left += this.step;
-      const sample = this.sum / this.count;
-      this.sum = 0;
-      this.count = 0;
-      this.out[this.n++] = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)));
-      if (this.n === FRAME) {
-        this.port.postMessage(this.out.buffer, [this.out.buffer]);
-        this.out = new Int16Array(FRAME);
-        this.n = 0;
+      while (this.left <= 0) {
+        this.left += this.step;
+        if (this.count) this.last = this.sum / this.count;
+        this.sum = 0;
+        this.count = 0;
+        this.emit(this.last);
       }
     }
     return true;
+  }
+
+  emit(sample) {
+    this.out[this.n++] = Math.max(-32768, Math.min(32767, Math.round(sample * 32767)));
+    if (this.n === FRAME) {
+      this.port.postMessage(this.out.buffer, [this.out.buffer]);
+      this.out = new Int16Array(FRAME);
+      this.n = 0;
+    }
   }
 }
 

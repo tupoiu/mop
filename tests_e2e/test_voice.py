@@ -349,7 +349,10 @@ def test_the_capture_worklet_resamples_to_16_khz_without_folding_high_sound(
                 const rms = Math.sqrt(power / samples.length);
                 return { count: samples.length, rms };
             }
-            return { low: await run(1000), high: await run(12000) };
+            return {
+                low: await run(1000),
+                high: await run(12000),
+            };
         }"""
     )
     # One second at 48 kHz gives 16,000 samples, sent in whole frames of 512.
@@ -357,3 +360,53 @@ def test_the_capture_worklet_resamples_to_16_khz_without_folding_high_sound(
     # A 1 kHz tone passes. A 12 kHz tone cannot be held at 16 kHz: it is damped, not aliased.
     assert rms["low"]["rms"] > 0.6
     assert rms["high"]["rms"] < 0.35
+
+
+def test_the_capture_worklet_upsamples_a_narrow_microphone(page: Page, stub_url: str) -> None:
+    # A Bluetooth headset in call mode can run the audio context at 8 kHz.
+    page.goto(f"{stub_url}/")
+    count = page.evaluate(
+        """async () => {
+            const ctx = new OfflineAudioContext(1, 8000, 8000);
+            await ctx.audioWorklet.addModule("/voice-capture.js");
+            const node = new AudioWorkletNode(ctx, "voice-capture");
+            let count = 0;
+            node.port.onmessage = (e) => { count += new Int16Array(e.data).length; };
+            const tone = ctx.createOscillator();
+            tone.connect(node).connect(ctx.destination);
+            tone.start();
+            await ctx.startRendering();
+            await new Promise((r) => setTimeout(r, 200));
+            return count;
+        }"""
+    )
+    # One second of audio is 16,000 samples at 16 kHz, in whole frames of 512.
+    assert count == 31 * 512
+
+
+def test_a_start_that_fails_while_the_mic_prompt_is_open_turns_the_mic_off(
+    page: Page, stub_url: str
+) -> None:
+    # The microphone is granted after the chat could not be created.
+    page.add_init_script(
+        """window.__streams = [];
+        const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = (c) => new Promise((resolve, reject) =>
+            setTimeout(() => real(c).then((s) => { window.__streams.push(s); resolve(s); }, reject),
+                       500));"""
+    )
+    page.route(
+        "**/api/sessions",
+        lambda route: (
+            route.fulfill(status=500) if route.request.method == "POST" else route.continue_()
+        ),
+    )
+    page.goto(f"{stub_url}/")
+    expect(page.locator("#session-list li").first).to_be_visible()
+    page.evaluate("() => { location.hash = ''; }")
+    page.locator("#new-chat").click()
+    page.locator("#voice-toggle").click()
+    page.wait_for_function("() => window.__streams.length === 1")
+    page.wait_for_timeout(300)
+    states = page.evaluate("() => window.__streams[0].getTracks().map((t) => t.readyState)")
+    assert states == ["ended"]
