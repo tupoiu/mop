@@ -24,14 +24,15 @@ browser --cookie--> Caddy --forward_auth--> Authelia (localhost:9091)
                       +--> app (localhost:APP_PORT)
 ```
 
-- Authelia's portal is on its own subdomain, e.g. `auth.<domain>`. Caddy serves it
-  without the auth check.
-- The session cookie is set on the parent domain, so `<domain>` and `auth.<domain>`
-  share it.
+- Authelia's portal is at `auth.mopapp.co.uk`. Caddy serves it without the auth check.
+- The session cookie is set on `mopapp.co.uk`, so the app's host and the portal share it.
 - No valid cookie: Caddy redirects a page load to the portal, and returns 401 to an
   `/api/*` call.
 
 ### Caddyfile
+
+The repo's `Caddyfile` is an example; the deployed one lives outside the repo. This
+change updates the example and the README to match:
 
 ```
 {$AUTH_ADDRESS} {
@@ -66,7 +67,8 @@ None are required. The app still has no auth of its own. Its frontend already se
 `credentials: "include"` on every `fetch`.
 
 - `app/main.py` docstring and README "Access Control" name Authelia instead of basic auth.
-- `.env.example`: drop `BASIC_AUTH_USER` and `BASIC_AUTH_HASH`; add `AUTH_ADDRESS`.
+- `.env.example`: drop `BASIC_AUTH_USER` and `BASIC_AUTH_HASH`; add
+  `AUTH_ADDRESS=auth.mopapp.co.uk`.
 - The app must stay bound to localhost. `Remote-User` is only trustworthy when Caddy
   sets it.
 
@@ -95,7 +97,5 @@ When the cookie expires, `/api/*` calls get 401 from Caddy, not from the app.
 
 ## Open questions
 
-- Which domain? Authelia needs a real domain for its cookie, not an IP or a bare
-  Tailscale host.
 - Install route: nix package or a podman container?
 - Migration: run both side by side on a second subdomain first, or switch over at once?
