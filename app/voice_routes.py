@@ -188,9 +188,10 @@ async def _audio(websocket: WebSocket, call_id: str) -> None:
     """In: the microphone, 16 kHz mono 16-bit PCM. Out: Roylance's speech."""
     calls: dict[str, Call] = websocket.app.state.voice_calls
     call = calls.get(call_id)
-    if call is None:
+    if call is None or call.audio_taken:
         await websocket.close(code=4404, reason="call not found")
         return
+    call.audio_taken = True
     await websocket.accept()
 
     async def send() -> None:

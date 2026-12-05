@@ -603,6 +603,24 @@ async def test_speech_on_the_audio_socket_is_heard_and_reaches_roylance(
     assert 2.0 < utterances[0]["audio_seconds"] < 3.5
 
 
+async def test_a_call_takes_one_audio_socket_only(
+    client: httpx.AsyncClient, fast_calls: list[tuple[str, str, str]]
+) -> None:
+    # The call id is the socket's key. Once the page holds the socket, the key is spent.
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    assert await _AudioSocket("not-a-call").open() == "websocket.close"
+    first = _AudioSocket(call.id)
+    assert await first.open() == "websocket.accept"
+    second = _AudioSocket(call.id)
+    assert await second.open() == "websocket.close"
+    assert not call.ended
+    await stream.send(call.id, type="hangup", text="bye")
+    await stream.frames()
+    await first.close()
+
+
 async def test_speech_that_starts_before_the_last_transcript_keeps_roylance_quiet(
     client: httpx.AsyncClient,
     fast_calls: list[tuple[str, str, str]],

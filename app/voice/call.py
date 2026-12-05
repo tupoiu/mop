@@ -331,6 +331,8 @@ class Call:
     # Why the call ended. A stream that closes on its own keeps this one.
     reason: str = "The page closed the call's stream."
     ended: bool = False
+    # The page opens one audio socket per call. A second one is refused.
+    audio_taken: bool = False
 
     def end(self, reason: str) -> None:
         """End the call, and tell the browser why. The first reason stands."""
