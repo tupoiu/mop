@@ -96,6 +96,8 @@ socket in `app/voice_routes.py`, `frontend/voice.js` and a worklet in `frontend/
 - **Voice quality.** Every word of the probe's samples survived a round trip through
   transcription. The speed is the user's choice: halfway between Together (246 words a
   minute at `speed` 1) and DeepInfra (213). `speed` 0.93 measured 233.
+- **A better voice.** The user found Kokoro's intonation "a little weird" (2026-12-05).
+  Kokoro stays for now. The search for a better model is shelved.
 - **Exact cut position.** Kokoro on DeepInfra returns word timestamps, but only as one
   JSON response, about 0.6 s later than the first streamed byte. Proportional position is used
   until a cut-off sentence shows that it matters.
