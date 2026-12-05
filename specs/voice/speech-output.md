@@ -37,16 +37,22 @@ the same: the agent's text goes to a speech endpoint, and the audio is streamed 
 | Variable | Default | |
 |---|---|---|
 | `VOICE_TTS_URL` | `{OPENROUTER_BASE_URL}/audio/speech` | Any OpenAI-compatible speech endpoint. |
-| `VOICE_TTS_MODEL` | `mistralai/voxtral-mini-tts-2603` | To be chosen by the de-risk. |
-| `VOICE_TTS_VOICE` | the model's default | |
+| `VOICE_TTS_MODEL` | `hexgrad/kokoro-82m` | The cheapest. Easy to change. |
+| `VOICE_TTS_VOICE` | `bf_emma` | |
+| `VOICE_TTS_PROVIDER` | `together` | Pinned, so the voice does not change in a call. |
 | `VOICE_TTS_API_KEY` | `OPENROUTER_API_KEY` | |
 
 The request asks for `response_format: "pcm"`, OpenRouter's default, and streams the body.
+The sample rate is read from the response's `Content-Type` (`audio/pcm;rate=24000;channels=1`).
 
 ## Latency
 
 The time to Roylance's first word adds the speech model's time to first audio byte.
 The latency log records it for each snippet.
+
+`research/voice/tts_probe/results.md`: Kokoro's first byte came after 0.33 to 0.97 s
+(median 0.47 s), and a whole snippet in 1.3 s at most. A snippet arrives at least
+10 times faster than it plays. It costs about $1 per million characters, about one Haiku call per snippet.
 
 ## Design
 
@@ -86,12 +92,10 @@ socket in `app/voice_routes.py`, `frontend/voice.js` and a worklet in `frontend/
 
 ## Open
 
-- **Which model.** Measure time to first byte and voice quality on OpenRouter's speech
-  models (`GET /api/v1/audio/speech/models`), as `research/voice/stt_latency/` did for
-  transcription.
-- **PCM sample rate.** OpenRouter's docs do not state it. OpenAI's is 24 kHz. Read it from
-  the de-risk, or ask for `wav` where the model supports it.
-- **Chunked delivery.** OpenRouter says it streams the audio bytes. Check that the first
-  chunk arrives before the whole snippet is made.
+- **Voice quality.** Not judged yet. Listen to the probe's samples, and set `speed` if
+  Kokoro talks too slowly. The browser voice ran at 1.3.
+- **Exact cut position.** Kokoro on DeepInfra returns word timestamps, but only as one
+  JSON response, about 0.6 s later than the first streamed byte. Proportional position is used
+  until a cut-off sentence shows that it matters.
 - **Privacy.** Roylance's words go to the speech provider, as the user's words go to the
   transcription provider.
