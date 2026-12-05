@@ -64,6 +64,8 @@ change updates the example and the README to match:
 - The container publishes `127.0.0.1:9091` only. Config, the users file, secrets and
   the SQLite file are bind-mounted from the host.
 - `installs/authelia.sh` sets this up, like `installs/caddy.sh`.
+- `installs/authelia.sh` exits with an error if podman has no Quadlet (before 4.4).
+  There is no fallback.
 
 ## App changes
 
