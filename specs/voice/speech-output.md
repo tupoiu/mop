@@ -40,6 +40,7 @@ the same: the agent's text goes to a speech endpoint, and the audio is streamed 
 | `VOICE_TTS_MODEL` | `hexgrad/kokoro-82m` | The cheapest. Easy to change. |
 | `VOICE_TTS_VOICE` | `bf_emma` | |
 | `VOICE_TTS_PROVIDER` | `together` | Pinned, so the voice does not change in a call. |
+| `VOICE_TTS_SPEED` | `0.93` | About 230 words a minute on Together. |
 | `VOICE_TTS_API_KEY` | `OPENROUTER_API_KEY` | |
 
 The request asks for `response_format: "pcm"`, OpenRouter's default, and streams the body.
@@ -92,9 +93,9 @@ socket in `app/voice_routes.py`, `frontend/voice.js` and a worklet in `frontend/
 
 ## Open
 
-- **Voice quality.** Not judged by ear yet. Every word of the probe's samples survived
-  a round trip through transcription. On Together, Kokoro talks at 230 to 255 words a
-  minute. The browser voice was tuned to about 195. Try `speed` 0.8.
+- **Voice quality.** Every word of the probe's samples survived a round trip through
+  transcription. The speed is the user's choice: halfway between Together (246 words a
+  minute at `speed` 1) and DeepInfra (213). `speed` 0.93 measured 233.
 - **Exact cut position.** Kokoro on DeepInfra returns word timestamps, but only as one
   JSON response, about 0.6 s later than the first streamed byte. Proportional position is used
   until a cut-off sentence shows that it matters.

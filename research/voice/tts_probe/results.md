@@ -59,6 +59,9 @@ Speaking rate, from the first to the last loud sample:
 mop's browser voice was tuned to about 195 words a minute (`SPEECH_RATE`). On
 Together, Kokoro talks about 25% faster than that at `speed` 1.
 
+The user chose a speed between the two providers. Together at `speed` 0.93 measured
+238 / 242 / 220 words a minute (mean 233). Samples: `audio/*together-0.93*`.
+
 ## Not checked
 
 - How the voice sounds to a person. Listen to `audio/*.wav`.
