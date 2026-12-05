@@ -383,8 +383,12 @@ def _free_port() -> int:
 
 
 @pytest.fixture(scope="session")
-def browser_type_launch_args(browser_type_launch_args: dict[str, object]) -> dict[str, object]:
+def browser_type_launch_args(
+    browser_type_launch_args: dict[str, object], browser_name: str
+) -> dict[str, object]:
     """Chromium's fake microphone: a test tone, with no permission prompt."""
+    if browser_name != "chromium":
+        return browser_type_launch_args
     args = [*browser_type_launch_args.get("args", []), *_FAKE_MIC]  # type: ignore[misc]
     return {**browser_type_launch_args, "args": args}
 
