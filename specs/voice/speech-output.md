@@ -92,8 +92,9 @@ socket in `app/voice_routes.py`, `frontend/voice.js` and a worklet in `frontend/
 
 ## Open
 
-- **Voice quality.** Not judged yet. Listen to the probe's samples, and set `speed` if
-  Kokoro talks too slowly. The browser voice ran at 1.3.
+- **Voice quality.** Not judged by ear yet. Every word of the probe's samples survived
+  a round trip through transcription. On Together, Kokoro talks at 230 to 255 words a
+  minute. The browser voice was tuned to about 195. Try `speed` 0.8.
 - **Exact cut position.** Kokoro on DeepInfra returns word timestamps, but only as one
   JSON response, about 0.6 s later than the first streamed byte. Proportional position is used
   until a cut-off sentence shows that it matters.

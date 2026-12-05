@@ -45,7 +45,21 @@ Three runs of each. Texts are real Roylance lines of 50, 150 and 244 characters.
   and 1.38–1.43 s (244 characters). That is about 0.6 s more to the first word than streaming.
 - `stream_format` takes only `"audio"` for Kokoro. There is no SSE option.
 
+## Round trip through transcription
+
+Each sample was transcribed by `mistralai/voxtral-mini-transcribe`, the planned
+recogniser. Every word came back except one: DeepInfra's long sample gave "testy" for "test".
+Speaking rate, from the first to the last loud sample:
+
+| Provider | 50 / 150 / 244 characters |
+|---|---|
+| Together | 254 / 253 / 231 words a minute |
+| DeepInfra | 194 / 235 / 211 words a minute |
+
+mop's browser voice was tuned to about 195 words a minute (`SPEECH_RATE`). On
+Together, Kokoro talks about 25% faster than that at `speed` 1.
+
 ## Not checked
 
-- How the voice sounds. Listen to `audio/*.wav`.
+- How the voice sounds to a person. Listen to `audio/*.wav`.
 - Behaviour under load, and failure rates.
