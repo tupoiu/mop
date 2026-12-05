@@ -64,6 +64,8 @@ _SETUP = (
 STILL_SPEAKING_SECONDS = 10.0
 # A failed transcription is tried once more. Then the words are lost.
 TRANSCRIBE_TRIES = 2
+# All tries together. Under the engine's 30 s watch, so speech is never taken for noise.
+TRANSCRIBE_SECONDS = 20.0
 # Trace fields the browser's call panel shows.
 _TRACE_FIELDS = ("t", "actor", "kind", "text", "state", "role", "sub", "tier", "completeness")
 
@@ -244,18 +246,28 @@ class Hearing:
         task.add_done_callback(self._tasks.discard)
 
     async def _transcribe(self, audio: bytes, before: "asyncio.Task[None] | None") -> None:
-        wav = wav_bytes(audio)
-        clip = await asyncio.to_thread(self._clips.save, wav, self._clips.number())
         began = time.monotonic()
         text: str | None = None
+        clip: Path | None = None
         errors: list[str] = []
-        for _ in range(TRANSCRIBE_TRIES):
-            try:
-                text = await self._transcriber(wav)
-                break
-            except Exception as error:
-                errors.append(f"{type(error).__name__}: {error}")
-                logger.warning("voice transcription failed: %s", errors[-1])
+        # Whatever fails here, the engine still hears of the utterance below.
+        try:
+            wav = wav_bytes(audio)
+            clip = await asyncio.to_thread(self._clips.save, wav, self._clips.number())
+            async with asyncio.timeout(TRANSCRIBE_SECONDS):
+                for _ in range(TRANSCRIBE_TRIES):
+                    try:
+                        text = await self._transcriber(wav)
+                        break
+                    except Exception as error:
+                        errors.append(f"{type(error).__name__}: {error}")
+                        logger.warning("voice transcription failed: %s", errors[-1])
+        except TimeoutError:
+            errors.append(f"no transcript in {TRANSCRIBE_SECONDS:.0f} s")
+            logger.warning("voice transcription failed: %s", errors[-1])
+        except Exception as error:
+            errors.append(f"{type(error).__name__}: {error}")
+            logger.exception("voice utterance could not be heard")
         if before is not None:
             await asyncio.wait({before})
         self._log.write(

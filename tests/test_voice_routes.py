@@ -647,6 +647,53 @@ async def test_a_failed_transcription_is_tried_again_then_roylance_says_the_word
     assert [m.text for m in call.engine.va.chat if m.role == "user"] == ["the tide"]
 
 
+async def test_an_unexpected_error_while_hearing_still_tells_roylance(
+    client: httpx.AsyncClient,
+    fast_calls: list[tuple[str, str, str]],
+    transcripts: _Transcripts,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Roylance must not sit silent for the engine's 30 s watch.
+    def broken_save(self: Any, wav: bytes, number: int | None = None) -> None:
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr("app.voice.listen.ClipStore.save", broken_save)
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    await socket.open()
+    await socket.send(_speech())
+    await _until(lambda: any("speech recognition failed" in m.text for m in call.engine.va.chat))
+    await stream.send(call.id, type="hangup", text="bye")
+    await stream.frames()
+    await socket.close()
+
+
+async def test_a_transcription_that_never_returns_is_given_up(
+    client: httpx.AsyncClient,
+    fast_calls: list[tuple[str, str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Giving up must come before the engine's 30 s watch treats the speech as noise.
+    async def stuck(self: Any, wav: bytes) -> str:
+        await asyncio.sleep(3600)
+        return ""
+
+    monkeypatch.setattr("app.voice.transcribe.HttpTranscriber.__call__", stuck)
+    monkeypatch.setattr(voice_call, "TRANSCRIBE_SECONDS", 0.2)
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    await socket.open()
+    await socket.send(_speech())
+    await _until(lambda: any("speech recognition failed" in m.text for m in call.engine.va.chat))
+    await stream.send(call.id, type="hangup", text="bye")
+    await stream.frames()
+    await socket.close()
+
+
 async def test_closing_the_audio_socket_ends_the_call(
     client: httpx.AsyncClient, fast_calls: list[tuple[str, str, str]], transcripts: _Transcripts
 ) -> None:
