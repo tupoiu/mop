@@ -55,6 +55,13 @@ I think we want the process to look roughly like this:
 - If we're at a natural breakpoint, fork the conversation and ask the current model of the conversation to write a markable question using similar words to the system prompt example from earlier.
 - The markable question is displayed to the user in parallel to the response - I think it might make sense as a panel after the most recent answer from the agent.
 
+### Auth and accounts
+
+- HTTP basic auth -> Authelia: 
+  - Looked briefly at tinyauth, but it doesn't have as many features out of the box (e.g. groups)
+  - Looked at authentik, but it's very heavy (2GB ram + PostgreSQL)
+  This will let us cheaply open up WebSockets on any browser including Safari, and stay logged in between sessions.
+
 ## Uncategorised
 
 - ~~**Random words**~~ Done — `+ random words` under the composer and the `Add Random Words` palette command (`frontend/words.js`). Original note: It's easy to get weirder and more creative results out of an AI by passing in a selection of random words. Add a button on the taskbar to add random words. Also, if it's been developed, add a command palette function for this.
