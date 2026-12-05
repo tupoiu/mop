@@ -59,7 +59,11 @@ change updates the example and the README to match:
   defaults.
 - Secrets (JWT, session, storage encryption key) live in files outside the repo. The
   repo holds a config template with no secrets.
-- Runs on localhost only, as a systemd unit next to Caddy's.
+- Runs in a podman container, started by systemd through a Quadlet `.container` unit.
+  Caddy is an apt package with its own systemd unit, so both start the same way.
+- The container publishes `127.0.0.1:9091` only. Config, the users file, secrets and
+  the SQLite file are bind-mounted from the host.
+- `installs/authelia.sh` sets this up, like `installs/caddy.sh`.
 
 ## App changes
 
@@ -98,7 +102,3 @@ Switch over at once. There is one user, so no side-by-side run.
 - With no cookie: `GET /` redirects to the portal; `GET /api/sessions` returns 401;
   the audio socket handshake is refused.
 - `uv run poe check` passes.
-
-## Open questions
-
-- Install route: nix package or a podman container?
