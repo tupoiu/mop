@@ -123,7 +123,10 @@ def wav_bytes(pcm: bytes) -> bytes:
 
 
 class ClipStore:
-    """Each utterance's audio, as `{log_dir}/{call}/{n}.wav`. Over the cap, the oldest go."""
+    """Each utterance's audio, as `{log_dir}/{call}/{n}.wav`. Over the cap, the oldest go.
+
+    `save` reads every clip's size, so callers run it in a thread, off the event loop.
+    """
 
     def __init__(self, log_dir: Path, call_id: str, max_bytes: int) -> None:
         self._root = log_dir
@@ -153,3 +156,5 @@ class ClipStore:
                 return
             total -= clip.stat().st_size
             clip.unlink()
+            if not any(clip.parent.iterdir()):
+                clip.parent.rmdir()

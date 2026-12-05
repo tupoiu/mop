@@ -87,6 +87,10 @@ def test_saved_clips_over_the_cap_delete_the_oldest(tmp_path: Path) -> None:
     kept = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.glob("*/*.wav"))
     assert kept == ["new-call/1.wav", "old-call/2.wav"]
 
+    # A call whose clips all went leaves no empty folder behind.
+    ClipStore(tmp_path, "newest-call", max_bytes=250).save(b"z" * 200)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["newest-call"]
+
 
 def test_a_cap_of_zero_saves_nothing(tmp_path: Path) -> None:
     assert ClipStore(tmp_path, "call", max_bytes=0).save(b"x" * 100) is None

@@ -245,7 +245,7 @@ class Hearing:
 
     async def _transcribe(self, audio: bytes, before: "asyncio.Task[None] | None") -> None:
         wav = wav_bytes(audio)
-        clip = self._clips.save(wav)
+        clip = await asyncio.to_thread(self._clips.save, wav)
         began = time.monotonic()
         text: str | None = None
         errors: list[str] = []
