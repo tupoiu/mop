@@ -2,7 +2,7 @@
 name = "claude-agent-webapp"
 version = "0.1.0"
 description = "Minimal self-hosted Claude agent web app."
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "claude-agent-sdk>=0.1.80",
     "fastapi>=0.110",
@@ -11,6 +11,8 @@ dependencies = [
     "httpx>=0.27",
     "pydantic>=2.7",
     "typing-extensions>=4.15.0",
+    "onnxruntime>=1.32.0",
+    "numpy>=2.5.2",
 ]
 
 [dependency-groups]
@@ -85,6 +87,7 @@ select = [
 "scripts/**" = ["T20"]
 "cities-project/**" = ["T20"]
 "research/voice/stt_latency/*.py" = ["T20"]
+"research/voice/tts_probe/*.py" = ["T20"]
 "research/voice/model_choice/*.py" = ["T20"]
 
 [tool.deptry]
@@ -124,12 +127,20 @@ ignore_names = [
     "handle_endtag",
     "handle_data",
     "attrs",
+    # onnxruntime reads these session options.
+    "inter_op_num_threads",
+    "intra_op_num_threads",
 ]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 files = ["app"]
+
+[[tool.mypy.overrides]]
+# onnxruntime ships no type information.
+module = ["onnxruntime"]
+ignore_missing_imports = true
 
 [tool.poe.tasks.dev]
 help = "Run the FastAPI server with auto-reload (loads .env)."

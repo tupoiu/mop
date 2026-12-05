@@ -308,6 +308,19 @@ class Engine:
         self._deliver_reports()
         self._request_response()
 
+    def words_lost(self) -> None:
+        """The user spoke, but speech recognition failed. Roylance tells them."""
+        self._end_speech_watch()
+        self._user_quiet.set()
+        self._disturbed = False
+        self._chat(
+            self.va,
+            "info",
+            "[The user spoke, but speech recognition failed. Their words are lost. "
+            "Tell them, and ask them to say it again.]",
+        )
+        self._request_response()
+
     def _end_speech_watch(self) -> None:
         if _active(self._speech_watch):
             self._speech_watch.cancel()

@@ -1,7 +1,7 @@
 """Routes for live voice calls. See `specs/voice/spec.md`.
 
-A call is one event stream to the browser. The browser posts what it hears.
-The call ends when the stream closes.
+A call is one event stream to the browser, and one socket of microphone audio from it.
+The browser posts what it said. The call ends when either stream closes.
 """
 
 import asyncio
@@ -13,7 +13,7 @@ from contextlib import aclosing
 from dataclasses import asdict
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -127,6 +127,12 @@ async def _start_call(
     db_path = settings.conversations_db_path
     if await sqlite_dal.get_session(db_path, session_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="session not found")
+    if not settings.voice_stt_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Voice calls need a speech recognition key: set VOICE_STT_API_KEY "
+            "or OPENROUTER_API_KEY.",
+        )
     body = body or _StartCallBody()
     web = WebAccess(search=body.web_search, fetch=body.web_fetch)
     calls = _calls(request)
@@ -148,9 +154,7 @@ async def _start_call(
     )
     calls[call.id] = call
     # Speech works differently in each browser. The log says which one made the call.
-    logger.info(
-        "voice call %s browser=%s", call.id, request.headers.get("user-agent", "unknown")
-    )
+    logger.info("voice call %s browser=%s", call.id, request.headers.get("user-agent", "unknown"))
 
     async def _frames() -> AsyncIterator[bytes]:
         try:
@@ -177,6 +181,24 @@ async def _start_call(
         media_type="text/event-stream; charset=utf-8",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@api.websocket("/voice/{call_id}/audio")
+async def _audio(websocket: WebSocket, call_id: str) -> None:
+    """The microphone: binary messages of 16 kHz mono 16-bit PCM."""
+    calls: dict[str, Call] = websocket.app.state.voice_calls
+    call = calls.get(call_id)
+    if call is None:
+        await websocket.close(code=4404, reason="call not found")
+        return
+    await websocket.accept()
+    try:
+        while True:
+            call.hearing.feed(await websocket.receive_bytes())
+    except WebSocketDisconnect:
+        pass
+    if calls.get(call_id) is call:
+        call.end("Voice call ended: the microphone's audio stream closed.")
 
 
 @api.post("/voice/{call_id}/input", status_code=status.HTTP_204_NO_CONTENT)

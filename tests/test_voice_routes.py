@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -32,6 +33,7 @@ async def client(
     monkeypatch.setenv("VOICE_FAST_MODEL", "fast-model")
     monkeypatch.setenv("VOICE_REPORTER_MODEL", "reporter-model")
     monkeypatch.setenv("VOICE_LOG_DIR", str(tmp_path / "voice-logs"))
+    monkeypatch.setenv("VOICE_STT_API_KEY", "stt-test")
     # The test's browser never reports the end of speech. Do not wait for it.
     monkeypatch.setattr(voice_call, "SPEECH_GRACE_SECONDS", 0.0)
     monkeypatch.setattr(voice_call, "SPEECH_CHARS_PER_SECOND", 10_000.0)
@@ -152,6 +154,76 @@ class _Stream:
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/event-stream")
         return _frames(response.content)
+
+
+class _AudioSocket:
+    """The page's microphone socket, driven over ASGI. httpx cannot open a WebSocket."""
+
+    def __init__(self, call_id: str) -> None:
+        from app.main import app
+
+        self._in: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._out: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        path = f"/api/voice/{call_id}/audio"
+        scope = {
+            "type": "websocket",
+            "asgi": {"version": "3.0"},
+            "scheme": "ws",
+            "path": path,
+            "raw_path": path.encode(),
+            "root_path": "",
+            "query_string": b"",
+            "headers": [],
+            "subprotocols": [],
+            "server": ("test", 80),
+            "client": ("test", 1),
+        }
+        self._task = asyncio.ensure_future(app(scope, self._in.get, self._out.put))
+
+    async def open(self) -> str:
+        await self._in.put({"type": "websocket.connect"})
+        return str((await self._out.get())["type"])
+
+    async def send(self, audio: bytes) -> None:
+        for i in range(0, len(audio), 4096):
+            await self._in.put({"type": "websocket.receive", "bytes": audio[i : i + 4096]})
+        await asyncio.sleep(0)
+
+    async def close(self) -> None:
+        await self._in.put({"type": "websocket.disconnect", "code": 1000})
+        await self._task
+
+
+def _speech() -> bytes:
+    """Two Piper clips, 1.5 s apart, as 16 kHz PCM."""
+    import wave
+
+    fixture = Path(__file__).parent / "fixtures" / "voice" / "two_utterances.wav"
+    with wave.open(str(fixture)) as w:
+        return w.readframes(w.getnframes())
+
+
+@dataclasses.dataclass
+class _Transcripts:
+    """The fake transcription endpoint. It returns the next reply, or raises it."""
+
+    heard: list[bytes] = dataclasses.field(default_factory=list)
+    replies: list[str | Exception] = dataclasses.field(default_factory=list)
+
+
+@pytest.fixture
+def transcripts(monkeypatch: pytest.MonkeyPatch) -> _Transcripts:
+    fake = _Transcripts()
+
+    async def transcribe(self: Any, wav: bytes) -> str:
+        fake.heard.append(wav)
+        reply = fake.replies.pop(0) if fake.replies else "what is the tide doing"
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr("app.voice.transcribe.HttpTranscriber.__call__", transcribe)
+    return fake
 
 
 async def _new_session(client: httpx.AsyncClient) -> str:
@@ -460,6 +532,92 @@ async def test_the_reason_a_call_ended_is_logged(
     records = [json.loads(line) for line in log.read_text().splitlines()]
     assert records[-1]["type"] == "end"
     assert records[-1]["reason"] == reason
+
+
+async def test_speech_on_the_audio_socket_is_heard_and_reaches_roylance(
+    client: httpx.AsyncClient,
+    fast_calls: list[tuple[str, str, str]],
+    transcripts: _Transcripts,
+    tmp_path: Path,
+) -> None:
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    assert await socket.open() == "websocket.accept"
+    await socket.send(_speech())
+    await _until(lambda: len(transcripts.heard) == 2)
+    await _until(lambda: sum(m.role == "user" for m in call.engine.va.chat) == 2)
+    await stream.send(call.id, type="hangup", text="bye")
+    frames = await stream.frames()
+    await socket.close()
+
+    hearing = [name for name, data in frames if name in ("hearing", "heard")]
+    # The audio arrives faster than speech, so both starts can come before a transcript.
+    assert sorted(hearing) == ["heard", "heard", "hearing", "hearing"]
+    assert hearing[0] == "hearing"
+    assert ("heard", {"text": "what is the tide doing", "lost": False}) in frames
+    # Each utterance is posted as a WAV file and kept for later study.
+    assert all(wav.startswith(b"RIFF") for wav in transcripts.heard)
+    clips = sorted((tmp_path / "voice-logs" / call.id).glob("*.wav"))
+    assert [c.name for c in clips] == ["1.wav", "2.wav"]
+    [log] = (tmp_path / "voice-logs").glob("*.jsonl")
+    utterances = [
+        r for line in log.read_text().splitlines() if (r := json.loads(line))["type"] == "utterance"
+    ]
+    assert [u["text"] for u in utterances] == ["what is the tide doing"] * 2
+    assert 2.0 < utterances[0]["audio_seconds"] < 3.5
+
+
+async def test_a_failed_transcription_is_tried_again_then_roylance_says_the_words_were_lost(
+    client: httpx.AsyncClient, fast_calls: list[tuple[str, str, str]], transcripts: _Transcripts
+) -> None:
+    transcripts.replies += [RuntimeError("503"), "the tide", RuntimeError("503")]
+    transcripts.replies += [RuntimeError("503")]
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    await socket.open()
+    await socket.send(_speech())
+    await _until(lambda: len(transcripts.heard) == 4)
+    await _until(lambda: any("speech recognition failed" in m.text for m in call.engine.va.chat))
+    await stream.send(call.id, type="hangup", text="bye")
+    frames = await stream.frames()
+    await socket.close()
+
+    heard = [data for name, data in frames if name == "heard"]
+    assert heard == [{"text": "the tide", "lost": False}, {"text": "", "lost": True}]
+    assert [m.text for m in call.engine.va.chat if m.role == "user"] == ["the tide"]
+
+
+async def test_closing_the_audio_socket_ends_the_call(
+    client: httpx.AsyncClient, fast_calls: list[tuple[str, str, str]], transcripts: _Transcripts
+) -> None:
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    await socket.open()
+    await socket.close()
+    frames = await stream.frames()
+    assert frames[-1] == (
+        "ended",
+        {"reason": "Voice call ended: the microphone's audio stream closed."},
+    )
+
+
+async def test_a_call_needs_a_speech_recognition_key(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import app
+
+    settings = app.state.settings
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(settings, voice_stt_api_key=""))
+    session_id = await _new_session(client)
+    response = await client.post(f"/api/sessions/{session_id}/voice", json={})
+    assert response.status_code == 503
+    assert "VOICE_STT_API_KEY" in response.json()["detail"]
 
 
 async def test_unknown_chats_and_calls_are_404(client: httpx.AsyncClient) -> None:

@@ -252,6 +252,23 @@ def test_noise_while_roylance_is_silent_costs_no_model_call() -> None:
     assert [e["kind"] for e in run_virtual(call())] == ["spawn"]
 
 
+def test_lost_words_are_told_to_roylance_who_answers() -> None:
+    # Server speech recognition can fail. Roylance must say so, not wait in silence.
+    async def call() -> list[Event]:
+        events = Trace()
+        engine = scenario.build(events)
+        engine.speech_started()
+        await asyncio.sleep(0.5)
+        engine.words_lost()
+        await engine.settle()
+        return events.events
+
+    events = run_virtual(call())
+    note = first(events, actor="Roylance", role="info")
+    assert "speech recognition failed" in note["text"]
+    assert first(events, actor="Roylance", text="Reads its context and decides.")["t"] == note["t"]
+
+
 def test_an_utterance_with_no_speech_start_still_stops_the_speech() -> None:
     async def call() -> list[Event]:
         events = Trace()

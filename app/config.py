@@ -44,6 +44,14 @@ class Settings:
     log_dir: Path = Path("logs")
     # Each voice call writes its full record here, one JSONL file per call.
     voice_log_dir: Path = Path("voice-logs")
+    # Speech recognition: an OpenAI-compatible transcription endpoint.
+    voice_stt_url: str = "https://openrouter.ai/api/v1/audio/transcriptions"
+    voice_stt_model: str = "mistralai/voxtral-mini-transcribe"
+    voice_stt_api_key: str = field(default="", repr=False)
+    # Seconds of silence that end an utterance.
+    voice_end_silence: float = 1.0
+    # The most saved utterance audio, in MB. The oldest goes first. 0 saves none.
+    voice_audio_max_mb: int = 500
 
 
 def _env(name: str) -> str:
@@ -111,6 +119,15 @@ def load_settings() -> Settings:
         voice_reporter=_env_switch("VOICE_REPORTER", default=True),
         log_dir=Path(_env_or_default("LOG_DIR", "logs")),
         voice_log_dir=Path(_env_or_default("VOICE_LOG_DIR", "voice-logs")),
+        voice_stt_url=_env_or_default(
+            "VOICE_STT_URL",
+            f"{_env_or_default('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1')}"
+            "/audio/transcriptions",
+        ),
+        voice_stt_model=_env_or_default("VOICE_STT_MODEL", "mistralai/voxtral-mini-transcribe"),
+        voice_stt_api_key=_env("VOICE_STT_API_KEY") or openrouter_api_key,
+        voice_end_silence=float(_env_or_default("VOICE_END_SILENCE", "1.0")),
+        voice_audio_max_mb=int(_env_or_default("VOICE_AUDIO_MAX_MB", "500")),
         voice_reporter_model=_env_or_default(
             "VOICE_REPORTER_MODEL", _DEFAULT_SUMMARY_MODELS[backend]
         ),

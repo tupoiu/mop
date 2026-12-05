@@ -1,13 +1,15 @@
 """One live voice call: the engine, wired to the chat, the fast model and the browser.
 
-The browser hears and speaks. It sends what it heard as input, and it gets
-server-sent event frames: what to say, the chat's own turn, and the engine's trace.
+The browser streams the microphone to the server, which hears the user (`Hearing`).
+The browser speaks. It gets server-sent event frames: what to say, what was heard,
+the chat's own turn, and the engine's trace.
 """
 
 import asyncio
 import json
 import logging
 import secrets
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +19,17 @@ from app.config import Settings
 from app.sqlite_dal import MessageRow, message_text
 from app.voice.call_log import CallLog
 from app.voice.engine import Engine, Event, Msg, Trace
+from app.voice.listen import (
+    FRAME_BYTES,
+    FRAME_SECONDS,
+    RATE,
+    ClipStore,
+    End,
+    Segmenter,
+    Start,
+    Vad,
+    wav_bytes,
+)
 from app.voice.models import (
     Ask,
     ChatTextModel,
@@ -28,6 +41,7 @@ from app.voice.models import (
     fast_system,
 )
 from app.voice.tools import ChatTools
+from app.voice.transcribe import HttpTranscriber, Transcriber
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +57,10 @@ _SETUP = (
     "You are on a live voice call that the user started from a chat in the app mop. "
     "The chat so far follows. Messages are numbered."
 )
+# The engine treats speech with no words for 30 s as noise. Long speech says it goes on.
+STILL_SPEAKING_SECONDS = 10.0
+# A failed transcription is tried once more. Then the words are lost.
+TRANSCRIBE_TRIES = 2
 # Trace fields the browser's call panel shows.
 _TRACE_FIELDS = ("t", "actor", "kind", "text", "state", "role", "sub", "tier", "completeness")
 
@@ -101,6 +119,95 @@ class BrowserSpeaker:
             logger.info("voice snippet %s: the browser reported its end after the timeout", snippet)
 
 
+class Hearing:
+    """The user's audio, from the page's socket to the engine. See speech-recognition.md."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        outbox: "asyncio.Queue[bytes]",
+        log: CallLog,
+        transcriber: Transcriber,
+        model: str,
+        clips: ClipStore,
+        end_silence: float,
+    ) -> None:
+        self._engine = engine
+        self._outbox = outbox
+        self._log = log
+        self._transcriber = transcriber
+        self._model = model
+        self._clips = clips
+        self._vad = Vad()
+        self._segmenter = Segmenter(end_silence)
+        self._buffer = bytearray()
+        self._speech_frames = 0
+        self._still_frames = round(STILL_SPEAKING_SECONDS / FRAME_SECONDS)
+        # Utterances reach the engine in the order they were spoken.
+        self._last: asyncio.Task[None] | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def feed(self, data: bytes) -> None:
+        """Audio from the page: 16 kHz mono 16-bit PCM, in any size of piece."""
+        self._buffer += data
+        while len(self._buffer) >= FRAME_BYTES:
+            chunk = bytes(self._buffer[:FRAME_BYTES])
+            del self._buffer[:FRAME_BYTES]
+            event = self._segmenter.push(self._vad.score(chunk), chunk)
+            if isinstance(event, Start):
+                self._speech_frames = 0
+                # The page stops Roylance and posts what the user heard of the snippet.
+                self._outbox.put_nowait(frame("hearing", {}))
+            elif isinstance(event, End):
+                self._heard(event.audio)
+            elif self._segmenter.speaking:
+                self._speech_frames += 1
+                if self._speech_frames % self._still_frames == 0:
+                    self._engine.speech_started()
+
+    def _heard(self, audio: bytes) -> None:
+        task = asyncio.get_running_loop().create_task(self._transcribe(audio, self._last))
+        self._last = task
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _transcribe(self, audio: bytes, before: "asyncio.Task[None] | None") -> None:
+        wav = wav_bytes(audio)
+        clip = self._clips.save(wav)
+        began = time.monotonic()
+        text: str | None = None
+        errors: list[str] = []
+        for _ in range(TRANSCRIBE_TRIES):
+            try:
+                text = await self._transcriber(wav)
+                break
+            except Exception as error:
+                errors.append(f"{type(error).__name__}: {error}")
+                logger.warning("voice transcription failed: %s", errors[-1])
+        if before is not None:
+            await asyncio.wait({before})
+        self._log.write(
+            "utterance",
+            text=text,
+            model=self._model,
+            audio_seconds=round(len(audio) / 2 / RATE, 2),
+            transcribe_seconds=round(time.monotonic() - began, 3),
+            clip=str(clip) if clip else None,
+            errors=errors,
+        )
+        self._outbox.put_nowait(frame("heard", {"text": text or "", "lost": text is None}))
+        if text is None:
+            self._engine.words_lost()
+        elif text:
+            self._engine.utterance(text)
+        else:
+            self._engine.speech_abandoned()
+
+    def close(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+
+
 @dataclass
 class Call:
     id: str
@@ -110,6 +217,7 @@ class Call:
     # Frames for the browser, in order.
     outbox: "asyncio.Queue[bytes]"
     log: CallLog
+    hearing: Hearing
     # Why the call ended. A stream that closes on its own keeps this one.
     reason: str = "The page closed the call's stream."
 
@@ -120,6 +228,7 @@ class Call:
         self.outbox.put_nowait(frame("ended", {"reason": reason}))
 
     def close(self) -> None:
+        self.hearing.close()
         self.engine.close()
 
 
@@ -195,6 +304,17 @@ def start_call(
         LiveReporter(ask("reporter", reporter)) if settings.voice_reporter else None,
         LiveSummariser(ask("summary", fast)),
     )
+    hearing = Hearing(
+        engine,
+        outbox,
+        log,
+        HttpTranscriber(
+            settings.voice_stt_url, settings.voice_stt_model, settings.voice_stt_api_key
+        ),
+        settings.voice_stt_model,
+        ClipStore(settings.voice_log_dir, call_id, settings.voice_audio_max_mb * 1_000_000),
+        settings.voice_end_silence,
+    )
     logger.info(
         "voice call %s started session=%s fast_model=%s reporter_model=%s log=%s",
         call_id,
@@ -203,4 +323,4 @@ def start_call(
         reporter,
         log.path,
     )
-    return Call(call_id, session_id, engine, speaker, outbox, log)
+    return Call(call_id, session_id, engine, speaker, outbox, log, hearing)
