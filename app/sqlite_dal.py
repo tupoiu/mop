@@ -1,5 +1,7 @@
 """All SQLite storage: every table, its schema and its queries."""
 
+import asyncio
+import contextlib
 import json
 import logging
 import uuid
@@ -143,11 +145,25 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+async def _open(path: Path) -> aiosqlite.Connection:
+    return await aiosqlite.connect(path)
+
+
 @asynccontextmanager
 async def _connect(path: Path) -> AsyncIterator[aiosqlite.Connection]:
-    async with aiosqlite.connect(path) as conn:
+    opening = asyncio.ensure_future(_open(path))
+    try:
+        conn = await asyncio.shield(opening)
+    except asyncio.CancelledError:
+        # aiosqlite opens the connection in its thread even after a cancel. Close it.
+        with contextlib.suppress(Exception):
+            await (await opening).close()
+        raise
+    try:
         await conn.execute("PRAGMA foreign_keys=ON")
         yield conn
+    finally:
+        await conn.close()
 
 
 _SESSION_COLUMNS = "id, title, sdk_session_id, created_at, updated_at, model"

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 
@@ -271,3 +272,25 @@ async def test_search_with_empty_query_returns_nothing(db_path: Path) -> None:
     session = await create_session(db_path, title=None)
     await _text(db_path, session.id, "anything")
     assert await search_messages(db_path, "") == []
+
+
+async def test_a_call_cancelled_while_connecting_closes_its_connection(db_path: Path) -> None:
+    # Hanging up a voice call cancels the agents' DAL calls, some mid-connect.
+    # aiosqlite still opens the connection in its thread and drops it unclosed.
+    import gc
+    import warnings
+
+    from app.sqlite_dal import get_session
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for _ in range(20):
+            task = asyncio.ensure_future(get_session(db_path, "nope"))
+            await asyncio.sleep(0)
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        await asyncio.sleep(0.3)
+        gc.collect()
+    leaked = [w for w in caught if "unclosed database" in str(w.message)]
+    assert leaked == []
