@@ -144,10 +144,14 @@ class ClipStore:
         self._count += 1
         return self._count
 
+    def path(self, number: int) -> Path | None:
+        """Where clip `number` is saved, or None when no clips are saved."""
+        return self._dir / f"{number}.wav" if self._max > 0 else None
+
     def save(self, wav: bytes, number: int | None = None) -> Path | None:
-        if self._max <= 0:
+        path = self.path(number or self.number())
+        if path is None:
             return None
-        path = self._dir / f"{number or self.number()}.wav"
         with _CLIPS_LOCK:
             try:
                 self._dir.mkdir(parents=True, exist_ok=True)

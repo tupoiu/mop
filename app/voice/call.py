@@ -10,15 +10,16 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app import backends
 from app.config import Settings
 from app.sqlite_dal import MessageRow, message_text
 from app.voice.call_log import CallLog
-from app.voice.engine import Engine, Event, Msg, Trace
+from app.voice.engine import SPEECH_TIMEOUT, Engine, Event, Msg, Trace
 from app.voice.listen import (
     FRAME_BYTES,
     FRAME_SECONDS,
@@ -60,12 +61,14 @@ _SETUP = (
     "You are on a live voice call that the user started from a chat in the app mop. "
     "The chat so far follows. Messages are numbered."
 )
-# The engine treats speech with no words for 30 s as noise. Long speech says it goes on.
+# Long speech tells the engine it goes on this often, so the engine does not take it for noise.
 STILL_SPEAKING_SECONDS = 10.0
 # A failed transcription is tried once more. Then the words are lost.
 TRANSCRIBE_TRIES = 2
-# All tries together. Under the engine's 30 s watch, so speech is never taken for noise.
-TRANSCRIBE_SECONDS = 20.0
+# All tries together. The engine takes speech with no words for SPEECH_TIMEOUT as noise.
+# Its watch restarts every STILL_SPEAKING_SECONDS during speech, so at an utterance's end
+# it may have only the difference left. A margin stays for the rest of the delivery.
+TRANSCRIBE_SECONDS = SPEECH_TIMEOUT - STILL_SPEAKING_SECONDS - 5.0
 # Trace fields the browser's call panel shows.
 _TRACE_FIELDS = ("t", "actor", "kind", "text", "state", "role", "sub", "tier", "completeness")
 
@@ -248,12 +251,14 @@ class Hearing:
     async def _transcribe(self, audio: bytes, before: "asyncio.Task[None] | None") -> None:
         began = time.monotonic()
         text: str | None = None
-        clip: Path | None = None
+        number = self._clips.number()
+        clip = self._clips.path(number)
         errors: list[str] = []
         # Whatever fails here, the engine still hears of the utterance below.
         try:
             wav = wav_bytes(audio)
-            clip = await asyncio.to_thread(self._clips.save, wav, self._clips.number())
+            # The clip is for later study. The words do not wait for the disk.
+            self._keep(self._save_clip(wav, number))
             async with asyncio.timeout(TRANSCRIBE_SECONDS):
                 for _ in range(TRANSCRIBE_TRIES):
                     try:
@@ -290,6 +295,17 @@ class Hearing:
         # Roylance waits for that too.
         if self._segmenter.speaking or self._last is not asyncio.current_task():
             self._engine.speech_started()
+
+    def _keep(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.get_running_loop().create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _save_clip(self, wav: bytes, number: int) -> None:
+        try:
+            await asyncio.to_thread(self._clips.save, wav, number)
+        except Exception:
+            logger.exception("voice clip %s could not be saved", number)
 
     def close(self) -> None:
         self._closed = True

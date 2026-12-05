@@ -654,10 +654,10 @@ async def test_an_unexpected_error_while_hearing_still_tells_roylance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Roylance must not sit silent for the engine's 30 s watch.
-    def broken_save(self: Any, wav: bytes, number: int | None = None) -> None:
-        raise RuntimeError("disk on fire")
+    def broken_wav(pcm: bytes) -> bytes:
+        raise RuntimeError("bad audio")
 
-    monkeypatch.setattr("app.voice.listen.ClipStore.save", broken_save)
+    monkeypatch.setattr(voice_call, "wav_bytes", broken_wav)
     session_id = await _new_session(client)
     stream = _Stream(client, session_id)
     call = await stream.call()
@@ -668,6 +668,44 @@ async def test_an_unexpected_error_while_hearing_still_tells_roylance(
     await stream.send(call.id, type="hangup", text="bye")
     await stream.frames()
     await socket.close()
+
+
+async def test_a_stalled_clip_save_does_not_delay_the_utterance(
+    client: httpx.AsyncClient,
+    fast_calls: list[tuple[str, str, str]],
+    transcripts: _Transcripts,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Saving the clip is for later study. The words must not wait for a slow disk.
+    import threading
+
+    disk = threading.Event()
+
+    def stalled_save(self: Any, wav: bytes, number: int | None = None) -> None:
+        disk.wait(10)
+
+    monkeypatch.setattr("app.voice.listen.ClipStore.save", stalled_save)
+    session_id = await _new_session(client)
+    stream = _Stream(client, session_id)
+    call = await stream.call()
+    socket = _AudioSocket(call.id)
+    await socket.open()
+    await socket.send(_speech())
+    try:
+        await _until(lambda: any(m.role == "user" for m in call.engine.va.chat))
+    finally:
+        disk.set()
+    await stream.send(call.id, type="hangup", text="bye")
+    await stream.frames()
+    await socket.close()
+
+
+def test_transcription_gives_up_before_the_engine_takes_speech_for_noise() -> None:
+    # The engine's watch restarts every STILL_SPEAKING_SECONDS while speech goes on, so
+    # at the end of an utterance it may have only SPEECH_TIMEOUT minus that left.
+    from app.voice.engine import SPEECH_TIMEOUT
+
+    assert voice_call.TRANSCRIBE_SECONDS < SPEECH_TIMEOUT - voice_call.STILL_SPEAKING_SECONDS
 
 
 async def test_a_transcription_that_never_returns_is_given_up(
