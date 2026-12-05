@@ -23,4 +23,13 @@ Import-linter shouldn't be hacked around. Code should only reach persistent data
 ### Artifacts
 
 The word "brunty" describes something which puts the brunt of the message first. In terms of e.g. a webpage showing off an important new button, a brunty webpage might have a demo video of the button doing its action, a brief explanation of what the button's for, and then a collapsible section underneath detailing the user flow of the button (with screenshots) and any edge cases.
+
+Try not to include information just to fit a visual pattern - blank space or absence/collapsible box hiding content is lack of noise. It should be respected. You aren't selling, you are showing what's important.
+
+#### What's not part of the brunt
+
+Unless these are directly tied to the thing being reviewed, put them outside the top of the artifact (e.g. put them in a collapsible box on the artifact, or don't include them at all).
+
+- The number of tests that passed (this is non information to a director of engineering would ask about)
+
 Review artifacts should be brunty by default.
