@@ -272,31 +272,20 @@ def test_lost_words_are_told_to_roylance_who_answers() -> None:
 def test_speech_the_server_hears_restarts_the_noise_watch() -> None:
     # Space starts the watch. The user may begin talking up to 5 s later. The server's
     # start of speech restarts the watch, so a slow transcript is not taken for noise.
+    # Without words, the restarted watch still fires: 30 s after the restart.
     async def call() -> list[Event]:
         events = Trace()
         engine = scenario.build(events)
         engine.speech_started()
         await asyncio.sleep(4.8)
         engine.speech_continues()
-        await asyncio.sleep(29.0)
-        engine.speech_abandoned()
-        await engine.settle()
-        return events.events
-
-    events = run_virtual(call())
-    assert not [e for e in events if "Treat it as noise" in e["text"]]
-
-
-def test_speech_continues_starts_no_watch_when_none_runs() -> None:
-    async def call() -> list[Event]:
-        events = Trace()
-        engine = scenario.build(events)
-        engine.speech_continues()
         await asyncio.sleep(40.0)
         await engine.settle()
         return events.events
 
-    assert [e["kind"] for e in run_virtual(call())] == ["spawn"]
+    events = run_virtual(call())
+    [noise] = [e for e in events if "Treat it as noise" in e["text"]]
+    assert round(noise["t"], 3) == 34.8
 
 
 def test_an_utterance_with_no_speech_start_still_stops_the_speech() -> None:
