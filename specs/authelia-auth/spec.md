@@ -32,8 +32,8 @@ browser --cookie--> Caddy --forward_auth--> Authelia (localhost:9091)
 
 ### Caddyfile
 
-The repo's `Caddyfile` is an example; the deployed one lives outside the repo. This
-change updates the example and the README to match:
+Caddy runs the repo's `Caddyfile`. Authelia must be running before Caddy reloads it,
+or every request fails at the auth check.
 
 ```
 {$AUTH_ADDRESS} {

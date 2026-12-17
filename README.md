@@ -126,7 +126,7 @@ Authelia keeps the login in a session cookie on `mopapp.co.uk`. The cookie also 
 with the voice call's audio socket, so a call needs no second login. See
 `specs/authelia-auth/spec.md`.
 
-- `Caddyfile` in the repo root is an example. Set `SITE_ADDRESS`, `AUTH_ADDRESS` and
+- Caddy runs the `Caddyfile` in the repo root. Set `SITE_ADDRESS`, `AUTH_ADDRESS` and
   `APP_PORT` in the `.env` file that Caddy's systemd unit reads.
 - `installs/authelia.sh <username>` runs Authelia in podman under a systemd Quadlet
   unit, on `127.0.0.1:9091`. It asks for the password the first time and makes the

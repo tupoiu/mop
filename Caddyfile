@@ -1,4 +1,4 @@
-# Example. The deployed Caddyfile lives outside the repo.
+# Caddy runs this file. Start Authelia (installs/authelia.sh) before reloading Caddy.
 # Authelia's login page. It is not behind the login itself.
 {$AUTH_ADDRESS} {
 	reverse_proxy localhost:9091
