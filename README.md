@@ -131,6 +131,8 @@ with the voice call's audio socket, so a call needs no second login. See
 - `installs/authelia.sh <username>` runs Authelia in podman under a systemd Quadlet
   unit, on `127.0.0.1:9091`. It asks for the password the first time and makes the
   secrets in `/etc/authelia/secrets/`. It needs podman 4.4 or later.
+- `installs/authelia-add-user.sh <username>` adds a user. It asks for the password and
+  restarts Authelia.
 - A login lasts 12 hours, or 1 hour idle. With "Remember me", it lasts 14 days.
 
 Bind the app itself to localhost so the only route in is through Caddy. The app does not

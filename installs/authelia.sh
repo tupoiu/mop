@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Authelia in podman, run by systemd through a Quadlet unit. See specs/authelia-auth/spec.md.
 # Usage: installs/authelia.sh <username>
-# Asks for the user's password the first time. Run it again to update the config or
-# the image; secrets, users and the database are kept.
+# The first time, it adds that user and asks for the password.
+# Run it again to update the config or the image; secrets, users and the database are kept.
+# Add more users with installs/authelia-add-user.sh.
 set -euo pipefail
 
 USER_NAME="${1:?usage: installs/authelia.sh <username>}"
@@ -28,16 +29,8 @@ for name in session storage jwt; do
   fi
 done
 
-users=/etc/authelia/config/users_database.yml
-if ! sudo test -s "$users"; then
-  read -rsp "Password for $USER_NAME: " password
-  echo
-  hash="$(sudo podman run --rm "$IMAGE" \
-    authelia crypto hash generate argon2 --password "$password" | sed -n 's/^Digest: //p')"
-  [ -n "$hash" ] || { echo "Could not hash the password." >&2; exit 1; }
-  printf 'users:\n  %s:\n    displayname: "%s"\n    password: "%s"\n' \
-    "$USER_NAME" "$USER_NAME" "$hash" | sudo tee "$users" >/dev/null
-  sudo chmod 600 "$users"
+if ! sudo test -s /etc/authelia/config/users_database.yml; then
+  "$(dirname "$0")/authelia-add-user.sh" "$USER_NAME"
 fi
 
 sudo install -d -m 755 /etc/containers/systemd
