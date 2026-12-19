@@ -16,6 +16,7 @@ Ideas and enhancements to consider for future development. These are not committ
 - **Web search toggle**: A sidebar or composer button that enables/disables the SDK's built-in web search tool for the current session. Web search is available but currently excluded from `ALLOWED_TOOLS`; toggling it adds/removes the tool's qualified name from the list passed to `ClaudeAgentOptions`. The UI should clearly indicate when web access is active.
 - ~~**Markdown rendering in messages**~~: Done — `frontend/markdown.js`, `specs/conversation-pane/spec.md`. Images are shown as links, not loaded (prompt-injection leak path). Original note: Message content is currently rendered as plain text via `textContent`, so Claude's Markdown output (headings, lists, code blocks, bold, links) shows as literal characters. Render it as Markdown instead — `marked` for parsing plus `DOMPurify` to sanitize the HTML before insertion. This makes URLs clickable for free via autolinking; just post-process anchors to add `target="_blank"` and `rel="noopener noreferrer"`.
 - ~~Model version statusline~~: Done. Display the active Claude model version and effort level (e.g. `claude-sonnet-4-6 · effort: high`) in a small statusline element in the UI — footer or sidebar — so the user can always see which model and effort setting is backing the current session. Read both values from env vars already used by `agent.py` and expose them via a `/api/config` endpoint; the frontend fetches it once on load. Note: with a model router, values reflect configured alias and client-side effort — routers don't return effort and typically echo the alias, not the resolved version.
+- App styling: CSS as config - people should be able to, in a chat, have the model write arbitrary CSS to change the appearance of the app, with an escape hatch of the expand sidebar button in the top left being unaffected by this so it's always visible. The CSS should be saved per user in the database, versioned, with a preferred app styling loading on every page load, falling back to the default styling if anything errors.
 
 ## The ally
 For many cases, AI should be an ally, not an impartial party.
@@ -28,6 +29,9 @@ For many cases, AI should be an ally, not an impartial party.
 
 - **Ally summary extensions** Status: V1 built as check-ins — one leading question at set times, Send held until acknowledged, at most once a day each (`specs/ally-checkins/spec.md`, `ALLY_CHECKINS=off` to disable). Original note: As well as the basic functionality about sleeping and length of time, it would be nice to be forced to stop and be aware of e.g. whether I've eaten, whether I've been on a walk before noon (on a non-work day). In addition it would be worth thinking about the question of dependence and how not to depend on AI to look after myself, but instead look after myself naturally. This could be done by asking leading questions like "Are you forgetting something?" or "Are you in the right place?"
 
+- Ally Summary Quizzes - The regular leading question at set times could be paired with (sometimes but not always) a little quiz question which if you fail it makes you wait 15s for another one. This forces consciousness more. 
+  - v2: We could have a dual n-back which lasts for 60s and if you score above 40% you mute the alerts for longer (maybe 1h). We should prob just do dual 2-back to start or silent dual 2-back with colours and positions or colours and numbers or positions and words or something. Maybe we could construct variants on the fly (although having some core variants that we come back to would be better for training purposes).
+
 ### Sandboxed building of HTML blocks and contraptions
 
 It'd be cool if I could have the agent that I'm talking to code stuff up and for that stuff to appear inline in the webapp in a safe way without me risking my dev VM or the computer/phone I'm running chrome with (maybe we should make it only come up if the specs of the machine are good enough or something - that's just an idea though). We could also let those things just be hosted on `mop` so that I have permalinks to them.
@@ -35,6 +39,12 @@ It'd be cool if I could have the agent that I'm talking to code stuff up and for
 It'd be great not to lose the whole project if something goes wrong so maybe we should store a (compressed) copy of these on the dev VM I'm on each time one of them's created (and we can store the versions too). I guess that we probably want to allow other agents to see contraptions which are recent or have been deemed "good" if they seem relevant to the conversation (but only after a user clicks an "allow this chat visibility of {contraption}" button). I guess maybe we can start with pure HTML web-blocks to prototype the sharing and embedding and then implement the whole thing for contraptions.
 
 I'd love a couple of chats in the database to demo these in action, too (take care with using my tokens though! but something with a backend would be cool).
+
+Follow-up
+
+Now that this is partially built, it's obvious that we should give the agent to do some kind of testing in its container so it isn't just writing raw HTML + js without a way to test it. Specific example is when I made a little dual n-back HTML block and the audio didn't work because of the sandbox. Importantly we want results back quickly with this so we may want to present the prototype as a "PROTOTYPE" block (perhaps with a yellow bar at the top of the block) and then once the agent's reviewed and tested we drop that prototype bar.
+
+In addition I think we want to be able to show the prototypes of a chat from the bottom row (where we have random words).
 
 ### Responsive voice control
 
