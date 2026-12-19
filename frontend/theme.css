@@ -1,3 +1,6 @@
+/* The default look, loaded after base.css.
+   base.css holds what the app needs to work. This file holds how it looks. */
+
 :root {
   --bg: #1a1a1a;
   --panel: #232323;
@@ -14,51 +17,27 @@
   --code-bg: #171717;
 }
 
-* { box-sizing: border-box; }
-
 html, body {
-  margin: 0;
-  height: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
 }
 
-.layout {
-  display: grid;
-  grid-template-columns: 260px 1fr;
-  height: 100vh;
-}
-
 .sidebar {
   background: var(--panel);
   border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 
-/* Drawer toggle: hidden on desktop, where the sidebar is always in the grid. */
 .sidebar-toggle {
-  display: none;
-  position: fixed;
-  top: 8px;
-  left: 8px;
-  z-index: 30;
   padding: 6px 10px;
   font-size: 18px;
   line-height: 1;
 }
 
-.sidebar-backdrop { display: none; }
-
 .sidebar-header {
   padding: 12px 16px;
   border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .sidebar-header h1 {
@@ -71,36 +50,21 @@ html, body {
   list-style: none;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  flex: 1;
 }
 
 .session-list li {
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .session-list li:hover { background: #2a2a2a; }
-.session-list li.active { background: #2f3a4d; }
+.session-list li.active { background: #2f3a4d; font-weight: inherit; }
 
 .ally-panel {
   border-top: 1px solid var(--border);
   padding: 12px 16px;
   background: var(--panel);
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  flex-shrink: 0;
-}
-
-.ally-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .ally-panel-title {
@@ -117,8 +81,6 @@ html, body {
   color: #ff6b6b;
 }
 
-.ally-warning[hidden] { display: none; }
-
 .ally-fields {
   margin: 0;
   display: flex;
@@ -127,23 +89,17 @@ html, body {
 }
 
 .ally-row {
-  display: flex;
   gap: 8px;
-  align-items: baseline;
 }
 
 .ally-row dt {
-  flex: 0 0 64px;
   font-size: 11px;
   color: var(--muted);
 }
 
 .ally-value {
-  margin: 0;
-  flex: 1;
   font-size: 12px;
   color: var(--text);
-  word-break: break-word;
 }
 
 .ally-panel.warning {
@@ -155,55 +111,30 @@ html, body {
   color: #ff8a8a;
 }
 
-.ally-panel.warning .ally-warning {
-  display: inline;
-}
-
-.main-pane {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
+.ally-panel.warning .ally-warning { color: #ff6b6b; }
 
 .conversation {
-  flex: 1;
-  overflow-y: auto;
   padding: 24px;
-  display: flex;
-  flex-direction: column;
   gap: 12px;
 }
 
-/* An empty chat shows how to start. */
 .conversation:empty::before {
-  content: "Send a message to start.\A Ctrl+Shift+P opens commands.  Alt+\2191  /  Alt+\2193  switch chats.";
-  white-space: pre-line;
-  margin: auto;
-  text-align: center;
   line-height: 1.8;
   color: var(--faint);
 }
 
 .bubble {
-  max-width: 80%;
   padding: 10px 14px;
   border-radius: 8px;
-  white-space: pre-wrap;
-  word-wrap: break-word;
 }
 
 .bubble.user {
   background: var(--user-bubble);
-  align-self: flex-end;
 }
 
 .bubble.assistant {
   background: var(--assistant-bubble);
-  align-self: flex-start;
-  /* Rendered Markdown: the HTML carries the line structure. */
-  white-space: normal;
   line-height: 1.5;
-  min-width: 0;
 }
 
 .bubble.assistant.pending {
@@ -252,18 +183,15 @@ html, body {
 }
 
 .bubble.assistant pre {
-  position: relative;
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px 12px;
-  overflow-x: auto;
 }
 
 .bubble.assistant pre code {
   background: none;
   padding: 0;
-  white-space: pre;
 }
 
 .bubble.assistant blockquote {
@@ -274,9 +202,6 @@ html, body {
 
 .bubble.assistant table {
   border-collapse: collapse;
-  display: block;
-  overflow-x: auto;
-  max-width: 100%;
 }
 
 .bubble.assistant th,
@@ -292,10 +217,7 @@ html, body {
   margin: 12px 0;
 }
 
-.bubble.assistant img { max-width: 100%; }
-
 .copy-code {
-  position: absolute;
   top: 6px;
   right: 6px;
   padding: 2px 8px;
@@ -310,22 +232,13 @@ html, body {
 pre:hover .copy-code,
 .copy-code:focus-visible { opacity: 1; }
 
-/* The pane scrolls. Its rows must keep their height, not shrink to fit. */
-.conversation > * { flex-shrink: 0; }
-
-/* HTML block: a sandboxed frame with a title strip. */
 .block-card {
-  align-self: stretch;
   border: 1px solid var(--border);
   border-radius: 8px;
-  overflow: hidden;
   background: var(--panel);
 }
 
 .block-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 6px 8px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
@@ -333,10 +246,6 @@ pre:hover .copy-code,
 
 .block-title {
   font-weight: 600;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .block-version {
@@ -346,10 +255,7 @@ pre:hover .copy-code,
 }
 
 .block-actions {
-  margin-left: auto;
-  display: flex;
   gap: 6px;
-  flex-shrink: 0;
 }
 
 .block-actions a.bar-button {
@@ -360,37 +266,21 @@ pre:hover .copy-code,
 
 .block-actions [aria-pressed="true"] { color: var(--match-close); }
 
-/* The user can drag the stage taller. The frame fills it. */
 .block-stage {
-  height: min(440px, 60vh);
-  min-height: 120px;
-  resize: vertical;
-  overflow: hidden;
   background: #fff;
 }
 
 .block-stage iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
   border: 0;
 }
 
 .block-idle {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   background: var(--bg);
   color: var(--muted);
   font-size: 12px;
 }
 
 .block-request {
-  align-self: flex-start;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 10px;
   padding: 8px 12px;
   border: 1px solid var(--match-close);
@@ -404,9 +294,7 @@ pre:hover .copy-code,
   border-color: var(--border);
 }
 
-/* A line from the app itself: an error, or "Stopped." */
 .notice {
-  align-self: flex-start;
   font-size: 12px;
   color: var(--muted);
 }
@@ -418,40 +306,31 @@ pre:hover .copy-code,
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 10px;
-  align-self: flex-start;
-  max-width: 80%;
   font-family: ui-monospace, monospace;
   font-size: 12px;
 }
 
 .tool-block summary {
-  cursor: pointer;
   color: var(--muted);
 }
 
 .tool-block pre {
   margin: 6px 0 0;
-  white-space: pre-wrap;
-  word-wrap: break-word;
 }
 
 .composer {
   border-top: 1px solid var(--border);
   padding: 12px;
-  display: flex;
   gap: 8px;
   background: var(--panel);
 }
 
 .composer textarea {
-  flex: 1;
-  max-height: 40vh;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px;
-  resize: vertical;
   font-family: inherit;
   font-size: 14px;
 }
@@ -469,26 +348,15 @@ button {
 button:hover { filter: brightness(1.1); }
 
 #composer-send { min-width: 64px; }
-#composer-send.stop { background: #b24a4a; }
+#composer-send.stop { background: #b24a4a; color: white; }
 
-/* The strip under the composer: small actions left, statusline right. */
 .composer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 0 12px 8px;
   background: var(--panel);
 }
 
-.composer-bar .model-line {
-  flex: 1;
-  min-width: 0;
-  text-align: right;
-}
-
 .bar-button {
-  flex-shrink: 0;
   padding: 2px 8px;
   font-size: 11px;
   background: transparent;
@@ -498,107 +366,34 @@ button:hover { filter: brightness(1.1); }
 
 .bar-button:hover { color: var(--text); filter: none; }
 
-/* Mobile: the sidebar becomes an off-canvas drawer so the conversation gets
-   the full width. The toggle button slides it in and out. */
+/* The rules above reset padding that base.css sets for phones. */
 @media (max-width: 700px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-
-  .sidebar-toggle {
-    display: block;
-  }
-
-  .sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: min(80vw, 260px);
-    z-index: 20;
-    transform: translateX(-100%);
-    transition: transform 0.2s ease;
-  }
-
-  .sidebar.open {
-    transform: translateX(0);
-  }
-
-  .sidebar-header {
-    /* Leave room for the fixed toggle button. */
-    padding-left: 52px;
-  }
-
-  .sidebar-backdrop:not([hidden]) {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-    background: rgba(0, 0, 0, 0.5);
-  }
-
-  .conversation {
-    padding: 16px;
-    padding-top: 48px;
-  }
-
-  .bubble,
-  .tool-block {
-    max-width: 92%;
-  }
+  .sidebar { transition: transform 0.2s ease; }
+  .sidebar-header { padding-left: 52px; }
+  .conversation { padding: 48px 16px 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none; }
 }
 
-/* Model statusline: deliberately low-contrast, informational only. */
 .model-line {
   font-size: 11px;
   color: var(--faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ally-panel-header .model-line {
-  flex: 1;
-  text-align: right;
   margin-left: 8px;
 }
 
-/* Command palette: Ctrl+Shift+P. */
-.palette[hidden] { display: none; }
-
-.palette {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 12vh 16px 0;
-}
-
-.palette-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-}
-
 .palette-box {
-  position: relative;
-  width: 100%;
-  max-width: 520px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-  overflow: hidden;
 }
 
 .palette-input {
-  width: 100%;
   padding: 12px 14px;
   border: none;
   border-bottom: 1px solid var(--border);
@@ -612,56 +407,31 @@ button:hover { filter: brightness(1.1); }
   list-style: none;
   margin: 0;
   padding: 4px 0;
-  max-height: 50vh;
-  overflow-y: auto;
 }
 
 .palette-list li {
-  display: flex;
-  align-items: baseline;
   gap: 12px;
   padding: 8px 14px;
-  cursor: pointer;
 }
 
-.palette-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Last-modified time on chat search results. */
 .palette-meta {
-  flex-shrink: 0;
   font-size: 11px;
   color: var(--faint);
 }
 
 .palette-list li[aria-selected="true"] {
   background: var(--user-bubble);
+  color: inherit;
 }
 
 .palette-empty {
   color: var(--muted);
-  cursor: default;
 }
 
 .match-exact { color: var(--match-exact); }
 .match-close { color: var(--match-close); }
 
-/* Chat name on "//" text search results. Long titles are cut. */
-.palette-chat {
-  display: inline-block;
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
-}
-
-/* A message opened from text search. The outline fades out. */
+/* The search-hit outline fades out. */
 .search-hit {
   outline: 2px solid var(--match-exact);
   outline-offset: 2px;
@@ -676,7 +446,6 @@ button:hover { filter: brightness(1.1); }
   .search-hit { animation: none; }
 }
 
-/* Voice call. The button is red while a call is on. */
 #voice-toggle[aria-pressed="true"] {
   color: #ff8a8a;
   border-color: #b24a4a;
@@ -689,12 +458,7 @@ button:hover { filter: brightness(1.1); }
   font-size: 12px;
 }
 
-.voice-panel[hidden] { display: none; }
-
 .voice-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 6px 12px;
 }
 
@@ -704,31 +468,23 @@ button:hover { filter: brightness(1.1); }
 .voice-panel[data-state="speaking"] .voice-state { color: var(--match-exact); }
 
 .voice-latency {
-  flex: 1;
   color: var(--faint);
-  white-space: nowrap;
 }
 
 .voice-option {
-  display: flex;
-  align-items: center;
   gap: 4px;
   color: var(--muted);
 }
 
 .voice-caption {
   margin: 6px 0;
-  min-height: 1.4em;
   font-size: 14px;
-  overflow-wrap: anywhere;
 }
 
 .voice-caption[data-who="user"] { color: var(--muted); }
 .voice-caption[data-who="error"] { color: #ff8a8a; font-size: 12px; }
 
 .voice-agents {
-  display: flex;
-  flex-wrap: wrap;
   gap: 4px 6px;
   margin: 0;
   padding: 0;
@@ -743,44 +499,33 @@ button:hover { filter: brightness(1.1); }
 }
 
 .voice-agents li[data-state="working"] {
+  font-weight: inherit;
   color: var(--text);
   border-color: var(--accent);
 }
 
 .voice-log { margin-top: 6px; color: var(--muted); }
-.voice-log summary { cursor: pointer; }
 
 .voice-log ol {
   margin: 4px 0 0;
   padding: 0;
-  max-height: 30vh;
-  overflow-y: auto;
   list-style: none;
   font-family: ui-monospace, monospace;
   font-size: 11px;
 }
 
-.voice-log li { padding: 1px 0; overflow-wrap: anywhere; }
+.voice-log li { padding: 1px 0; }
 .voice-log li[data-kind="error"] { color: #ff8a8a; }
 .voice-log li[data-kind="say"] { color: var(--text); }
 
-/* Ally check-in: a question above the composer. Send waits for the button. */
 .checkin {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 8px 12px;
   padding: 10px 12px;
   border-top: 1px solid var(--match-close);
   background: var(--panel);
 }
 
-.checkin[hidden],
-.checkin [hidden] { display: none; }
-
 .checkin-question {
-  flex: 1;
-  min-width: 0;
   font-weight: 600;
 }
 
@@ -790,12 +535,7 @@ button:hover { filter: brightness(1.1); }
   filter: none;
 }
 
-/* Marked question: a small panel after the reply it follows. */
 .question-panel {
-  align-self: flex-start;
-  max-width: 80%;
-  display: flex;
-  flex-direction: column;
   gap: 8px;
   padding: 10px 14px;
   background: var(--panel);
@@ -805,9 +545,6 @@ button:hover { filter: brightness(1.1); }
 }
 
 .question-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
@@ -823,21 +560,15 @@ button:hover { filter: brightness(1.1); }
 .question-result p {
   margin: 0;
   line-height: 1.5;
-  white-space: pre-wrap;
-  word-wrap: break-word;
 }
 
 .question-options {
-  display: flex;
-  flex-wrap: wrap;
   gap: 6px;
 }
 
 .question-panel .question-option {
   padding: 4px 10px;
   font-size: 13px;
-  text-align: left;
-  white-space: normal;
 }
 
 .question-panel .bar-button:disabled { cursor: default; }
@@ -845,18 +576,16 @@ button:hover { filter: brightness(1.1); }
 
 .question-panel .question-option.chosen,
 .question-panel .question-option.chosen:hover {
+  font-weight: normal;
   color: var(--text);
   border-color: var(--accent);
 }
 
 .question-form {
-  display: flex;
   gap: 6px;
 }
 
 .question-input {
-  flex: 1;
-  min-width: 0;
   padding: 4px 8px;
   background: var(--bg);
   color: var(--text);
@@ -866,13 +595,8 @@ button:hover { filter: brightness(1.1); }
 }
 
 .question-result {
-  display: flex;
-  flex-direction: column;
   gap: 4px;
 }
-
-.question-result:empty,
-.question-actions:empty { display: none; }
 
 .question-verdict { font-weight: 600; }
 .question-verdict.correct { font-size: 18px; line-height: 1; color: var(--match-exact); }
@@ -882,10 +606,5 @@ button:hover { filter: brightness(1.1); }
 .question-explanation { color: var(--muted); }
 
 .question-actions {
-  display: flex;
   gap: 6px;
-}
-
-@media (max-width: 700px) {
-  .question-panel { max-width: 92%; }
 }

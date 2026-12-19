@@ -1,0 +1,462 @@
+/* Functional CSS only: layout, scrolling, visibility, positioning, and
+   colours that carry state. Everything decorative is left to the browser. */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  height: 100vh;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Drawer toggle: hidden on desktop, where the sidebar is always in the grid. */
+.sidebar-toggle {
+  display: none;
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 30;
+}
+
+.sidebar-backdrop { display: none; }
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.session-list {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.session-list li {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-list li.active { font-weight: bold; }
+
+.ally-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.ally-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ally-warning[hidden] { display: none; }
+.ally-panel.warning { background: #fdd; }
+.ally-panel.warning .ally-warning { display: inline; color: red; }
+
+.ally-row { display: flex; align-items: baseline; }
+.ally-row dt { flex: 0 0 64px; }
+.ally-value { margin: 0; flex: 1; word-break: break-word; }
+
+.main-pane {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.conversation {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* An empty chat shows how to start. */
+.conversation:empty::before {
+  content: "Send a message to start.\A Ctrl+Shift+P opens commands.  Alt+\2191  /  Alt+\2193  switch chats.";
+  white-space: pre-line;
+  margin: auto;
+  text-align: center;
+}
+
+/* The pane scrolls. Its rows must keep their height, not shrink to fit. */
+.conversation > * { flex-shrink: 0; }
+
+.bubble {
+  max-width: 80%;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.bubble.user { align-self: flex-end; }
+
+.bubble.assistant {
+  align-self: flex-start;
+  /* Rendered Markdown: the HTML carries the line structure. */
+  white-space: normal;
+  min-width: 0;
+}
+
+.bubble.assistant pre {
+  position: relative;
+  overflow-x: auto;
+}
+
+.bubble.assistant pre code { white-space: pre; }
+
+.bubble.assistant table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.bubble.assistant img { max-width: 100%; }
+
+.copy-code {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+/* HTML block: a sandboxed frame with a title strip. */
+.block-card {
+  align-self: stretch;
+  overflow: hidden;
+}
+
+.block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.block-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block-actions {
+  margin-left: auto;
+  display: flex;
+  flex-shrink: 0;
+}
+
+/* The user can drag the stage taller. The frame fills it. */
+.block-stage {
+  height: min(440px, 60vh);
+  min-height: 120px;
+  resize: vertical;
+  overflow: hidden;
+}
+
+.block-stage iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.block-idle {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.block-request {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.notice { align-self: flex-start; }
+.notice.error { color: red; }
+
+.tool-block {
+  align-self: flex-start;
+  max-width: 80%;
+}
+
+.tool-block summary { cursor: pointer; }
+
+.tool-block pre {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.composer { display: flex; }
+
+.composer textarea {
+  flex: 1;
+  max-height: 40vh;
+  resize: vertical;
+}
+
+/* The strip under the composer: small actions left, statusline right. */
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.composer-bar .model-line {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.bar-button { flex-shrink: 0; }
+
+#composer-send.stop { color: red; }
+
+.model-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ally-panel-header .model-line {
+  flex: 1;
+  text-align: right;
+}
+
+/* Mobile: the sidebar becomes an off-canvas drawer so the conversation gets
+   the full width. The toggle button slides it in and out. */
+@media (max-width: 700px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar-toggle { display: block; }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(80vw, 260px);
+    z-index: 20;
+    background: Canvas;
+    transform: translateX(-100%);
+  }
+
+  .sidebar.open { transform: translateX(0); }
+
+  /* Leave room for the fixed toggle button. */
+  .sidebar-header { padding-left: 52px; }
+
+  .sidebar-backdrop:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  /* Leave room for the fixed toggle button. */
+  .conversation { padding-top: 48px; }
+
+  .bubble,
+  .tool-block { max-width: 92%; }
+}
+
+/* Command palette: Ctrl+Shift+P. */
+.palette[hidden] { display: none; }
+
+.palette {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh 16px 0;
+}
+
+.palette-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.palette-box {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  background: Canvas;
+  overflow: hidden;
+}
+
+.palette-input { width: 100%; }
+
+.palette-list {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.palette-list li {
+  display: flex;
+  align-items: baseline;
+  cursor: pointer;
+}
+
+.palette-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-meta { flex-shrink: 0; }
+
+.palette-list li[aria-selected="true"] { background: Highlight; color: HighlightText; }
+
+.palette-empty { cursor: default; }
+
+.match-exact { color: green; }
+.match-close { color: darkorange; }
+
+/* Chat name on "//" text search results. Long titles are cut. */
+.palette-chat {
+  display: inline-block;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* A message opened from text search. */
+.search-hit { outline: 2px solid green; }
+
+/* Voice call. The button is red while a call is on. */
+#voice-toggle[aria-pressed="true"] { color: red; }
+
+.voice-panel[hidden] { display: none; }
+
+.voice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.voice-panel[data-state="listening"] .voice-state { color: red; }
+.voice-panel[data-state="hearing"] .voice-state { color: darkorange; }
+.voice-panel[data-state="speaking"] .voice-state { color: green; }
+
+.voice-latency { flex: 1; white-space: nowrap; }
+
+.voice-option {
+  display: flex;
+  align-items: center;
+}
+
+.voice-caption {
+  min-height: 1.4em;
+  overflow-wrap: anywhere;
+}
+
+.voice-caption[data-who="error"] { color: red; }
+
+.voice-agents {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.voice-agents li[data-state="working"] { font-weight: bold; }
+
+.voice-log summary { cursor: pointer; }
+
+.voice-log ol {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.voice-log li { overflow-wrap: anywhere; }
+.voice-log li[data-kind="error"] { color: red; }
+
+/* Ally check-in: a question above the composer. Send waits for the button. */
+.checkin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.checkin[hidden],
+.checkin [hidden] { display: none; }
+
+.checkin-question {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Marked question: a small panel after the reply it follows. */
+.question-panel {
+  align-self: flex-start;
+  max-width: 80%;
+  display: flex;
+  flex-direction: column;
+}
+
+.question-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.question-text,
+.question-result p {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.question-options {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.question-panel .question-option {
+  text-align: left;
+  white-space: normal;
+}
+
+.question-panel .question-option.chosen { font-weight: bold; }
+
+.question-form { display: flex; }
+
+.question-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.question-result {
+  display: flex;
+  flex-direction: column;
+}
+
+.question-result:empty,
+.question-actions:empty { display: none; }
+
+.question-verdict.correct { color: green; }
+.question-verdict.partly { color: darkorange; }
+.question-verdict.wrong,
+.question-error { color: red; }
+
+.question-actions { display: flex; }
+
+@media (max-width: 700px) {
+  .question-panel { max-width: 92%; }
+}

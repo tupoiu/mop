@@ -3,19 +3,22 @@
 import re
 from pathlib import Path
 
+import pytest
+
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 
-def test_stylesheet_braces_balance() -> None:
+@pytest.mark.parametrize("name", ["base.css", "theme.css"])
+def test_stylesheet_braces_balance(name: str) -> None:
     """One lost brace silently swallows every rule after it."""
-    css = re.sub(r"/\*.*?\*/", "", (FRONTEND / "styles.css").read_text(), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", (FRONTEND / name).read_text(), flags=re.S)
     depth = 0
     for number, line in enumerate(css.splitlines(), start=1):
         depth += line.count("{") - line.count("}")
-        assert depth >= 0, f"styles.css line {number}: a closing brace has no opening one"
-        # Only an @media block nests, and only one level deep.
-        assert depth <= 2, f"styles.css line {number}: a rule above this line is not closed"
-    assert depth == 0, "styles.css: a rule is not closed"
+        assert depth >= 0, f"{name} line {number}: a closing brace has no opening one"
+        # Only an @media or @keyframes block nests, and only one level deep.
+        assert depth <= 2, f"{name} line {number}: a rule above this line is not closed"
+    assert depth == 0, f"{name}: a rule is not closed"
 
 
 def test_every_imported_module_exists() -> None:
