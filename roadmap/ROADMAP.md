@@ -7,6 +7,7 @@ Ideas and enhancements to consider for future development. These are not committ
 - **Model router**: Partly done — `AGENT_BACKEND=openrouter` routes turns through OpenRouter (`app/backends/`, `specs/pluggable-backends/spec.md`). **Tool use over OpenRouter** is done too: `app/tools/` is exposed as OpenAI-style function definitions and the call loop runs in-process, so `tool_call`/`tool_result` events work on that backend. **Per-chat model choice** is done as well: `Set Model for This Chat…` in the palette, any model id, with a shortlist from `MODEL_CHOICES`. Still to do: per-chat *backend* choice (rather than one global env var).
 - ~~**Auto-generated session titles**~~
 - **[low priority] Structured turn logging**: After each `ResultMessage` in `agent.py`, emit a single `logger.info(...)` line capturing `session_id`, `sdk_session_id`, `is_error`, and `usage`. Zero-cost observability for debugging cost and error patterns in production. See `research/learning-from-open-webui.md` win 6.
+- Selectable System Prompts: there should be a base system prompt which is committed as .md in the repo, and we should have a preset system where you can start chats with different system prompts, some of which will be committed in the repo (which we can reference as file:brunty-prompt.md) and ones from the database (referenced as data:tupoiu/learning-prompt.md , where tupoiu is a user). To start with all users should have access to everyone's system prompts.
 
 ## Frontend
 
@@ -16,7 +17,6 @@ Ideas and enhancements to consider for future development. These are not committ
 - ~~**Markdown rendering in messages**~~
 - ~~Model version statusline~~
 - App styling: CSS as config - people should be able to, in a chat, have the model write arbitrary CSS to change the appearance of the app, with an escape hatch of the expand sidebar button in the top left being unaffected by this so it's always visible. The CSS should be saved per user in the database, versioned, with a preferred app styling loading on every page load, falling back to the default styling if anything errors.
-- Selectable System Prompts: there should be a base system prompt which is committed as .md in the repo, and we should have a preset system where you can start chats with different system prompts, some of which will be committed in the repo (which we can reference as file:brunty-prompt.md) and ones from the database (referenced as data:tupoiu/learning-prompt.md , where tupoiu is a user). To start with all users should have access to everyone's system prompts.
 - Chat presets: There should be a toml format for declarative presets for system prompts, which should also be able to have custom color (for v1) and later custom CSS for them (with the same `file:` and `data:` references as prompts). A user should have a default system prompt preset (and the default for THAT should be a base prompt which and CSS which are files in the repo). The presets should be editable from the UI with a "Copy to toml" button. (I might switch toml to yaml later).
 
 ## The ally
