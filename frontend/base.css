@@ -374,6 +374,8 @@ html, body {
 .voice-agents {
   display: flex;
   flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
 }
 
 .voice-agents li[data-state="working"] { font-weight: bold; }
@@ -456,6 +458,13 @@ html, body {
 .question-error { color: red; }
 
 .question-actions { display: flex; }
+
+/* Space between items in rows that hold text or buttons. Without it, words run together. */
+.ally-row, .block-head, .block-actions, .block-request, .composer, .composer-bar,
+.palette-list li, .voice-head, .voice-option, .voice-agents, .checkin,
+.question-head, .question-options, .question-form, .question-actions {
+  gap: 0.5em;
+}
 
 @media (max-width: 700px) {
   .question-panel { max-width: 92%; }
