@@ -4,7 +4,7 @@
 
 Read the README.md for what you're working on.
 
-Roadmap (ROADMAP.md) - Ideas and plans about what to add to the app
+Roadmap (roadmap/ROADMAP.md) - Ideas and plans about what to add to the app
 **Specs** (`specs/`) - Specification for individual features
 
 For bugfixes, don't create a spec - if there's something unusual, put an entry in `gotchas/{gotcha-title}.md`.
