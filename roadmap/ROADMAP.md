@@ -138,3 +138,5 @@ We could in theory parallelise this across subagents.
   - Bundle everything into one `make check` / `check.sh` command, wire it into pre-commit, and reference it from CLAUDE.md / kiro-verify-completion so agents get the feedback in-loop rather than in CI they never read.
 
 - **Agent sets "load by default" on a contraption** Each HTML block gets a "load by default" flag (`specs/contraptions-page/spec.md`). The agent that makes a block should be able to set the flag, for example through `create_html_block` and `update_html_block`. A block the agent knows is heavy then starts as "Load" and does not run by itself.
+
+- **Manually end a speech snippet in voice mode** In a voice call, the user can end the current utterance themselves instead of waiting for the silence detector. For example, a "done" button in the voice panel and a key such as Enter. The snippet is sent at once. This helps in noisy rooms, where silence never comes, and saves the wait at the end of each turn.
