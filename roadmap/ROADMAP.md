@@ -5,8 +5,7 @@ Ideas and enhancements to consider for future development. These are not committ
 ## Backend / AI
 
 - **Model router**: Partly done — `AGENT_BACKEND=openrouter` routes turns through OpenRouter (`app/backends/`, `specs/pluggable-backends/spec.md`). **Tool use over OpenRouter** is done too: `app/tools/` is exposed as OpenAI-style function definitions and the call loop runs in-process, so `tool_call`/`tool_result` events work on that backend. **Per-chat model choice** is done as well: `Set Model for This Chat…` in the palette, any model id, with a shortlist from `MODEL_CHOICES`. Still to do: per-chat *backend* choice (rather than one global env var).
-- **[low priority] SDK subprocess cleanup on disconnect**: Verify that abandoning the `stream_turn` async generator (on client disconnect) causes the SDK to terminate the underlying `claude` CLI Node subprocess. If not, add an explicit `finally: await gen.aclose()` in the SSE generator in `main.py`. Prevents orphaned subprocesses accumulating in production. See `research/learning-from-open-webui.md` win 4.
-- ~~**Auto-generated session titles**~~: Done — the ally analysis topic is written as the session title via `db.update_session_title` (`app/agent.py`).
+- ~~**Auto-generated session titles**~~
 - **[low priority] Structured turn logging**: After each `ResultMessage` in `agent.py`, emit a single `logger.info(...)` line capturing `session_id`, `sdk_session_id`, `is_error`, and `usage`. Zero-cost observability for debugging cost and error patterns in production. See `research/learning-from-open-webui.md` win 6.
 
 ## Frontend
@@ -14,8 +13,8 @@ Ideas and enhancements to consider for future development. These are not committ
 - **Component library**: Evaluate adopting a component library (e.g., shadcn/ui, Radix UI, or similar) for the frontend to improve UI consistency, accessibility, and development speed.
 - **TypeScript frontend**: Convert the plain-JS frontend to TypeScript for type safety across the SSE event shapes, API response types, and module boundaries. We could also refactor directly to Svelte.
 - **Web search toggle**: A sidebar or composer button that enables/disables the SDK's built-in web search tool for the current session. Web search is available but currently excluded from `ALLOWED_TOOLS`; toggling it adds/removes the tool's qualified name from the list passed to `ClaudeAgentOptions`. The UI should clearly indicate when web access is active.
-- ~~**Markdown rendering in messages**~~: Done — `frontend/markdown.js`, `specs/conversation-pane/spec.md`. Images are shown as links, not loaded (prompt-injection leak path). Original note: Message content is currently rendered as plain text via `textContent`, so Claude's Markdown output (headings, lists, code blocks, bold, links) shows as literal characters. Render it as Markdown instead — `marked` for parsing plus `DOMPurify` to sanitize the HTML before insertion. This makes URLs clickable for free via autolinking; just post-process anchors to add `target="_blank"` and `rel="noopener noreferrer"`.
-- ~~Model version statusline~~: Done. Display the active Claude model version and effort level (e.g. `claude-sonnet-4-6 · effort: high`) in a small statusline element in the UI — footer or sidebar — so the user can always see which model and effort setting is backing the current session. Read both values from env vars already used by `agent.py` and expose them via a `/api/config` endpoint; the frontend fetches it once on load. Note: with a model router, values reflect configured alias and client-side effort — routers don't return effort and typically echo the alias, not the resolved version.
+- ~~**Markdown rendering in messages**~~
+- ~~Model version statusline~~
 - App styling: CSS as config - people should be able to, in a chat, have the model write arbitrary CSS to change the appearance of the app, with an escape hatch of the expand sidebar button in the top left being unaffected by this so it's always visible. The CSS should be saved per user in the database, versioned, with a preferred app styling loading on every page load, falling back to the default styling if anything errors.
 
 ## The ally
@@ -76,7 +75,7 @@ I think we want the process to look roughly like this:
 
 - ~~**Random words**~~ Done — `+ random words` under the composer and the `Add Random Words` palette command (`frontend/words.js`). Original note: It's easy to get weirder and more creative results out of an AI by passing in a selection of random words. Add a button on the taskbar to add random words. Also, if it's been developed, add a command palette function for this.
 
-- ~~**Command palette**~~: Done — Ctrl+Shift+P opens it with New Chat and the web search/fetch/offline toggles (`specs/command-palette/spec.md`). The Random words item can add its command here.
+- ~~**Command palette**~~
 
 - ~~**Conversation text search**~~ Done — `//` in the command palette searches message text through `GET /api/search`; Enter opens the chat at the message (`specs/command-palette/spec.md`). Original note: In the command palette, `//` searches inside the text of conversations, the way `/` searches chat titles.
 
@@ -126,6 +125,8 @@ We could in theory parallelise this across subagents.
 - For video review artifacts, a script that fast forwards (e.g. 2x speed) through silent sections of the video, sections where nothing is happening on screen, or both. The tool should optionally take in a json input and have an interactive mode where we select for each of the combinations what we want to do, like `[{ cue: {silent:true, static_image:true}, behaviour: {type: speed_up_incrementally, start_speedup: 2.0}}, ...]` with skipping in interactive mode meaning "do nothing with these sections"
 
 ### Claude's entries
+
+- **[low priority] SDK subprocess cleanup on disconnect**: Verify that abandoning the `stream_turn` async generator (on client disconnect) causes the SDK to terminate the underlying `claude` CLI Node subprocess. If not, add an explicit `finally: await gen.aclose()` in the SSE generator in `main.py`. Prevents orphaned subprocesses accumulating in production. See `research/learning-from-open-webui.md` win 4.
 
 - **[nice to have] Expanded linting/checking** Beyond the linter audit and import-linter items above, build out a fuller deterministic check suite that AI agents run locally before claiming a task done (prompting is probabilistic; a failing check is not). Background reading: [Using Linters to Direct Agents (Factory.ai)](https://factory.ai/news/using-linters-to-direct-agents). Candidates:
   - **deptry** — unused/missing/transitive dependencies in `pyproject.toml` (likely what the "deptree" item above intended)
