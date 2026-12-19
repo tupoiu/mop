@@ -28,3 +28,4 @@ cities-project/cities/*
 
 # Claude Code agent worktrees
 .claude/worktrees/
+visual-diffs/
