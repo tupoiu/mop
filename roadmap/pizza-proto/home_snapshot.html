@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dominos Not Available In Your Location</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;&family=Raleway:wght@700&display=swap"
+      rel="stylesheet"
+    />
+
+    <style>
+      :root {
+        --text-primary: rgba(57, 51, 54, 1); /* light mode */
+        --surface-primary: rgba(255, 255, 255, 1); /* light mode */
+        --element-brand-blue-lightest: rgba(0, 100, 145, 1); /* light mode */
+        --surface-container-primary-default: rgba(
+          255,
+          255,
+          255,
+          1
+        ); /* light mode */
+        --base-box-shadow-first-layer: rgba(57, 51, 54, 0.14);
+        --base-box-shadow-second-layer: rgba(57, 51, 54, 0.12);
+        --base-box-shadow-third-layer: rgba(57, 51, 54, 0.2);
+        --text-secondary: rgba(84, 84, 84, 1); /* light mode */
+        --text-white: rgba(255, 255, 255, 1); /* light mode */
+        --primary-blue-brand-blue-dark: rgba(0, 82, 119, 1);
+        --primary-blue-brand-blue: rgba(0, 100, 145, 1);
+        --primary-blue-brand-blue-darker: rgba(0, 58, 84, 1);
+
+        --surface-container-tertiary-bolder: rgba(
+          33,
+          33,
+          33,
+          1
+        ); /* light mode */
+      }
+
+      * {
+        -webkit-box-sizing: border-box;
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 0;
+        color: var(--text-primary);
+        background-color: var(--surface-primary);
+        font-family: "Lato", Helvetica, Arial, sans-serif;
+      }
+
+      a {
+        display: flex;
+      }
+
+      .akamai-page .main {
+        text-align: center;
+        padding: 24px 0;
+      }
+
+      .akamai-page p {
+        font-size: 14px;
+        line-height: normal;
+        color: var(--text-secondary);
+        margin: 0;
+      }
+
+      .akamai-page .container {
+        max-width: 866px;
+        padding-left: 16px;
+        padding-right: 16px;
+        margin: auto;
+      }
+
+      /* Header */
+      .akamai-page .header {
+        padding: 5px 0 9px 0;
+        background-color: var(--surface-container-primary-default);
+        -webkit-box-shadow: 0 8px 10px 1px var(--base-box-shadow-first-layer),
+          0 3px 14px 2px var(--base-box-shadow-second-layer),
+          0 5px 5px -3px var(--base-box-shadow-third-layer);
+        box-shadow: 0 8px 10px 1px var(--base-box-shadow-first-layer),
+          0 3px 14px 2px var(--base-box-shadow-second-layer),
+          0 5px 5px -3px var(--base-box-shadow-third-layer);
+      }
+
+      .akamai-page .mobile-header {
+        height: 100%;
+      }
+
+      .akamai-page .mobile-header {
+        color: var(--element-brand-blue-lightest);
+      }
+
+      .akamai-page .desktop-logo {
+        margin: auto;
+        display: none;
+        height: 100%;
+      }
+
+      .akamai-page .mobile-logo {
+        margin: auto;
+        display: block;
+        width: 118px;
+        height: 26px;
+        fill: currentColor;
+      }
+
+      .akamai-page .heading {
+        margin: 0 0 16px 0;
+        font-size: 20px;
+        font-family: "Raleway", Arial, sans-serif;
+        text-transform: none;
+        line-height: normal;
+        font-optical-sizing: auto;
+        font-weight: 700;
+        font-style: normal;
+      }
+
+      .akamai-geo-blocked .akamai-icon-container {
+        height: 200px;
+        width: 200px;
+        margin: 0 auto 16px auto;
+      }
+
+      .akamai-icon-geo-blocked {
+        height: 100%;
+        width: 100%;
+      }
+
+      @media screen and (min-width: 600px) {
+        .akamai-geo-blocked .akamai-icon-container {
+          height: 300px;
+          width: 300px;
+          margin: 0 auto 24px auto;
+        }
+
+        .akamai-page .header {
+          padding: 8px 0 16px 0;
+        }
+
+        .akamai-page .mobile-logo {
+          height: 48px;
+          width: 216px;
+        }
+
+        .akamai-page .heading {
+          font-size: 28px;
+        }
+
+        .akamai-page .main {
+          padding: 32px 0;
+        }
+      }
+
+      @media screen and (min-width: 768px) {
+        .akamai-geo-blocked .akamai-icon-container {
+          height: 400px;
+          width: 400px;
+        }
+      }
+
+      @media screen and (min-width: 992px) {
+        .akamai-page .main {
+          padding: 40px 0;
+        }
+        .akamai-page .header {
+          height: 117px;
+          background-color: var(--surface-container-tertiary-bolder);
+          padding: 0;
+          -webkit-box-shadow: none;
+          box-shadow: none;
+          padding-top: 22px;
+        }
+
+        .akamai-page .desktop-logo {
+          display: block;
+        }
+
+        .akamai-page .mobile-logo {
+          display: none;
+        }
+        .akamai-page .heading {
+          font-size: 32px;
+        }
+        .akamai-geo-blocked .akamai-icon-container {
+          margin: 0 auto 32px auto;
+        }
+      }
+    </style>
+  </head>
+  <body class="akamai-page">
+    <div class="header">
+      <div class="desktop-header">
+        <img
+          src="https://dominos.a.bigcontent.io/v1/static/Dominos-Horizontal-Negative"
+          alt="Domino's Logo"
+          class="desktop-logo"
+        />
+      </div>
+
+      <div class="mobile-header">
+        <img
+          src="https://dominos.a.bigcontent.io/v1/static/dominos-logo-mobile"
+          alt="Domino's Logo Mobile"
+          class="mobile-logo"
+        />
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="container">
+        <div class="akamai-geo-blocked">
+          <div class="akamai-icon-container">
+            <img
+              src="https://dominos.a.bigcontent.io/v1/static/svg-body-compressed"
+              alt="Geo blocked image"
+              class="akamai-icon-geo-blocked"
+            />
+          </div>
+          <h1 class="heading">Trying to peek on our pizza?</h1>
+          <p>
+            Sorry, our site's not available in your location. So, we're afraid
+            you'll have to settle for something else for now.
+          </p>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

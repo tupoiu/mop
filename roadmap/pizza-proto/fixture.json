@@ -1,0 +1,59 @@
+{
+  "_source": "UNVERIFIED. Toppings: Domino's UK blog (search snippet). Prices: dominosmenuprices.co.uk (3rd party, 'Nov 2026'). Herb price, store, fees: placeholders. Deals: voucher aggregator sites, area-specific.",
+  "store": {
+    "name": "PLACEHOLDER store near SW1A 1AA",
+    "delivery_min": 15.99,
+    "delivery_fee": 0.0
+  },
+  "menu": {
+    "pizzas": [
+      {
+        "name": "Vegi Volcano",
+        "toppings": [
+          "onions",
+          "green peppers",
+          "red peppers",
+          "tomatoes",
+          "jalapenos",
+          "extra mozzarella"
+        ],
+        "sauce": "Domino's own tomato sauce",
+        "prices": {
+          "small": 21.99,
+          "medium": 23.99,
+          "large": 25.99
+        }
+      }
+    ],
+    "toppings": {
+      "free_swaps_on_speciality": 2,
+      "prices": {
+        "herbs": {
+          "small": 1.5,
+          "medium": 1.75,
+          "large": 2.0
+        }
+      }
+    }
+  },
+  "deals": [
+    {
+      "name": "50% off when you spend £30+",
+      "code": "ORDER50%",
+      "type": "percent",
+      "percent": 50,
+      "min_spend": 30
+    },
+    {
+      "name": "50% off when you spend £20+ online",
+      "type": "percent",
+      "percent": 50,
+      "min_spend": 20
+    },
+    {
+      "name": "Two for Tuesday (BOGOF medium/large)",
+      "type": "bogof",
+      "min_items": 2
+    }
+  ]
+}

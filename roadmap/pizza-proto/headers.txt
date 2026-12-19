@@ -1,0 +1,19 @@
+HTTP/2 403 
+server: AkamaiGHost
+mime-version: 1.0
+content-length: 6318
+cache-control: no-cache, no-store, must-revalidate
+pragma: no-cache
+expires: 0
+content-type: text/html
+date: Sat, 19 Dec 2026 17:27:03 GMT
+server-timing: cdn-cache; desc=HIT
+server-timing: edge; dur=1
+x-frame-options: SAMEORIGIN
+strict-transport-security: max-age=16070400; includeSubDomains
+x-xss-protection: 1; mode=block
+x-content-type-options: nosniff
+set-cookie: akacd_prod_uk_pr=1800293223~rv=20~id=98096f65bc56fb3f35475953e474c751; path=/; Expires=Mon, 18 Jan 2027 17:27:03 GMT; Secure; SameSite=None
+set-cookie: akaalb_albp_www_uk_live=~op=~rv=68~m=~os=~id=dda983149556dea4c3a4660216c27f8b; path=/; Secure; SameSite=None; Domain=.www.dominos.co.uk
+server-timing: ak_p; desc="1797701223652_1600470109_37814274_95_72741_45_33_15";dur=1
+
